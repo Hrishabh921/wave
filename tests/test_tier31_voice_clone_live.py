@@ -302,9 +302,22 @@ class XttsVoiceTests(unittest.TestCase):
                                                       "local_files_only": True})])
 
     def test_no_local_copy_until_the_licence_is_accepted(self):
-        found, calls, _ = self._cached_dir(agreed=False)
+        # Tier 59: an agreement accepted before on this PC counts too - the
+        # developer's own one must not answer for this test's "never accepted".
+        with mock.patch("voice.clone_xtts.licence_recorded", return_value=None):
+            found, calls, _ = self._cached_dir(agreed=False)
         self.assertIsNone(found)
         self.assertEqual(calls, [])
+
+    def test_a_licence_accepted_before_in_another_folder_counts(self):
+        # Tier 59: coqui looked elsewhere (TTS_HOME / XDG_DATA_HOME) and asked again with
+        # input() - every cloned-voice start from Wave failed with EOFError from 2026-11-25
+        with mock.patch("voice.clone_xtts.licence_recorded", return_value="C:/accepted/here"), \
+                mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("COQUI_TOS_AGREED", None)
+            found, _calls, _ = self._cached_dir(agreed=False)
+            self.assertIsNotNone(found)
+            self.assertEqual(os.environ.get("COQUI_TOS_AGREED"), "1")
 
     def test_no_local_copy_before_the_first_download_or_with_files_missing(self):
         self.assertIsNone(self._cached_dir(downloaded=False)[0])
