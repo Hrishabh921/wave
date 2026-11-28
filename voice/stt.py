@@ -22,6 +22,7 @@ from voice import vocabulary
 import voice.language as language
 import voice.speaker_id as speaker_id
 from voice import whisper_device
+from voice import commands as voice_commands
 from voice.endpoint import EndpointConfig
 from settings.config import config
 
@@ -202,12 +203,20 @@ class SpeechReceiver:
         # Tier 30: "Baby, Dodo, Hey Wave." while the mic worker waits for a
         # wake word (it sets/clears this) - leads Whisper's decoding prompt.
         self.wake_hint = None
+        # Tier 60: the wake phrases themselves, set by the mic worker while it
+        # waits for one (None while awake) - see _continue_unfinished().
+        self.wake_phrases = None
         # Tier 13: Whisper's own guess at what language it just heard, used
         # to feed voice/language.py's tracker - see _recognize_with_whisper().
         self.last_detected_language = None
         self.last_language_probability = None
 
-        self._calibrate(initial=True)
+        if getattr(config, "STT_STARTUP_CALIBRATION", True):
+            self._calibrate(initial=True)
+        else:
+            # Tier 60: the test suite - importing this module opened the real
+            # microphone for a second. The thresholds stay at their defaults.
+            self.baseline_energy = 0.0
 
     def _calibrate(self, duration: float = 1.0, initial: bool = False):
         """The ambient-noise calibration that used to be inline in
@@ -407,6 +416,13 @@ class SpeechReceiver:
                 duration_s=max(0.0, float(getattr(seg, "end", 0.0) or 0.0) - float(getattr(seg, "start", 0.0) or 0.0)),
             ) for seg in segments]
             text = "".join(seg.text for seg in segments).strip()
+            if transcript_filter.is_prompt_echo(text, prompt):
+                # Tier 60: Whisper wrote back its own prompt on silence/noise
+                # ("Baby, Dodo, Chrome, YouTube, ...") - not speech, and it can
+                # start with a wake word.
+                logger.info(f"Whisper wrote back its own prompt {text[:60]!r} - dropped")
+                self.last_confidence = 0.0
+                return ""
             verdict = transcript_filter.judge(
                 text, infos, audio_s=audio_s if audio_s is not None else len(raw) / 32000.0, snr_db=snr_db,
                 min_confidence=self._min_confidence())
@@ -603,6 +619,16 @@ class SpeechReceiver:
         talking. What follows goes through the speaker check like anything
         else, and isn't wake-gated: it's the rest of a command that was."""
         if not getattr(config, "STT_CONTINUATION", True):
+            return first
+        # Tier 60: while Wave waits for its wake word, only a sentence that
+        # IS addressed to it gets the rest joined on. Everything else is
+        # ignored anyway - and joining made a "Dodo." the tail of the
+        # sentence before it ("...it is raining today. Dodo."), so it never
+        # woke Wave. The wake word then arrives on its own. (When the acoustic
+        # wake-word model fired, the sentence IS for Wave, whatever it says.)
+        asleep = getattr(self, "wake_phrases", None)
+        if asleep and not getattr(first, "wake_detected", False) and \
+                not voice_commands.strip_wake_phrase(str(first), asleep, allow_bare_name=False, lenient=True)[0]:
             return first
         merged = first
         for _ in range(3):

@@ -307,6 +307,27 @@ class PagesTests(_Base):
         self.assertEqual(mine[0]["source"], "ui")
         self.assertIn("trash", r["trash_note"].lower())
 
+    def test_an_activity_entry_can_be_deleted(self):
+        """Tier 60: the trash button on one Activity entry."""
+        for name in ("tier60-a", "tier60-b"):
+            with _live_audit().action("create_folder", {"folder_name": name}, source="ui") as act:
+                act.ok(f"Created {name}")
+        rows = self.bridge.get_activity()["actions"]
+        target = next(a for a in rows if a["result"] == "Created tier60-a")
+        self.assertTrue(self.bridge.delete_activity(target["id"])["deleted"])
+        left = [a["result"] for a in self.bridge.get_activity()["actions"]]
+        self.assertNotIn("Created tier60-a", left)
+        self.assertIn("Created tier60-b", left)
+        self.assertFalse(self.bridge.delete_activity(target["id"])["deleted"])     # already gone
+        self.bridge._on_audit_event("deleted", None)        # what the page refreshes on
+        self.assertTrue(self.window.events_named("audit_changed"))
+
+    def test_clear_activity_empties_the_list(self):
+        with _live_audit().action("create_folder", {"folder_name": "tier60-c"}, source="ui") as act:
+            act.ok("Created tier60-c")
+        self.assertTrue(self.bridge.clear_activity()["cleared"])
+        self.assertEqual(self.bridge.get_activity()["actions"], [])
+
     def test_skills_catalog_lists_registered_tools(self):
         names = [e["name"] for e in self.bridge.get_skills_catalog()["entries"]]
         self.assertIn("open_app", names)

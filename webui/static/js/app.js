@@ -1167,10 +1167,11 @@
         const root = makePage("transparent-panels");
         act.undoLast = btn("Undo last", "action", undoLast);
         act.emptyTrash = btn("Empty trash", "action", emptyTrash);
+        act.clearAll = btn("Clear all", "danger-pill", clearActivity, null, null, null, "Delete every entry in this list");   // Tier 60
         act.note = el("div", { class: "note-faint wrap" }, "");
         act.list = el("div", { class: "vbox g8" });
         const pnl = panel([
-            el("div", { class: "hbox", style: { gap: "6px", alignItems: "center" } }, [heading("RECENT ACTIONS"), stretch(), act.undoLast, act.emptyTrash]),
+            el("div", { class: "hbox", style: { gap: "6px", alignItems: "center" } }, [heading("RECENT ACTIONS"), stretch(), act.undoLast, act.emptyTrash, act.clearAll]),
             act.note, el("div", { style: space(8) }, act.list), stretch(),
         ], { pad: "24px 26px", style: { flex: "1 1 0" } });
         root.appendChild(el("div", { class: "scroll-y" }, el("div", { class: "std" }, [makeBackRow("Activity", "Everything Wave did, newest first — file changes can be undone with one click"), pnl])));
@@ -1195,12 +1196,29 @@
                     el("div", { class: "e-sub wrap" }, `${rec.time}  ·  ${rec.source}` + (detail ? `  ·  ${detail}` : "")),
                 ]),
                 right,
+                btn(null, "icon-btn e-delete", () => deleteActivity(rec), "trash", "var(--text-muted)", 15, "Delete this entry"),
             ]));
         });
         act.undoLast.disabled = !rows.some((x) => x.reversible);
+        act.clearAll.disabled = !rows.length;
         act.note.textContent = r.trash_note || "";
     }
     App.refreshActivity = refreshActivity;
+    // Tier 60: deleting entries - one with its trash button, or all of them.
+    async function deleteActivity(rec) {
+        if (rec.reversible && !(await W.ask("Delete entry", "Delete this entry? Its Undo goes with it, so this action can't be undone afterwards."))) return;
+        const r = await call("delete_activity", rec.id);
+        if (!r || !r.ok) { toast(`Error: ${(r && r.error) || "failed"}`, "error"); return; }
+        refreshActivity();
+    }
+    async function clearActivity() {
+        const yes = await W.ask("Clear activity", "Delete every entry in the Activity list? Their Undo goes with them. Files already in Wave's trash stay there until it empties.");
+        if (!yes) return;
+        const r = await call("clear_activity");
+        if (!r || !r.ok) { toast(`Error: ${(r && r.error) || "failed"}`, "error"); return; }
+        toast("Activity cleared.", "success");
+        refreshActivity();
+    }
     function undoAction(id) {
         call("undo_action", id).then((r) => {
             if (!r || !r.ok) { toast(`Error: ${(r && r.error) || "failed"}`, "error"); return; }

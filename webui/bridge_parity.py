@@ -715,6 +715,18 @@ class ParityMixin:
     def empty_trash(self):
         return _ok(count=undo_mod.trash.empty())
 
+    @_safe
+    def delete_activity(self, action_id: int):
+        """Tier 60: the delete button on one Activity entry."""
+        return _ok(deleted=audit_mod.audit.delete(int(action_id)))
+
+    @_safe
+    def clear_activity(self):
+        """Tier 60: "Clear all" on the Activity page - every entry, with its
+        Undo; files in Wave's trash stay there until it empties."""
+        audit_mod.audit.clear()
+        return _ok(cleared=True)
+
     # ------------------------------------------------------------ workflows
     @_safe
     def save_workflow(self, name: str, steps: list):

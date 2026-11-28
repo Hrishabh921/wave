@@ -191,14 +191,34 @@ class LanguageTracker:
 
     def initial_prompt(self) -> Optional[str]:
         """A short Whisper prompt in the current style - it nudges spelling
-        (romanized Hinglish stays romanized) and vocabulary ("Wave")."""
+        (romanized Hinglish stays romanized) and vocabulary ("Wave").
+
+        Tier 60: English gets the Hinglish prompt too. Decoding "en" with no
+        prompt, Whisper TRANSLATES Hindi speech into English; the English
+        text kept the tracker in English and Wave answered in English - a
+        loop the user never got out of. With the Roman prompt, Hindi speech
+        stays Roman Hinglish, and English speech barely changes (15.8% ->
+        16.9% word errors on 120 English clips). STT_HINGLISH_PROMPT=false
+        goes back to no prompt in English."""
         with self._lock:
             cur = self._current
         if cur == HI:
-            return "हाँ, ठीक है। वेव, क्रोम खोलो। आज मौसम कैसा है?"
-        if cur == HINGLISH:
-            return "Haan, theek hai. Wave, Chrome kholo. Volume badhao. Kal subah yaad dilana."
+            return HINDI_PROMPT
+        if cur == HINGLISH or _hinglish_prompt_in_english():
+            return HINGLISH_PROMPT
         return None
+
+
+HINDI_PROMPT = "हाँ, ठीक है। वेव, क्रोम खोलो। आज मौसम कैसा है?"
+HINGLISH_PROMPT = "Haan, theek hai. Wave, Chrome kholo. Volume badhao. Kal subah yaad dilana."
+
+
+def _hinglish_prompt_in_english() -> bool:
+    try:
+        from settings.config import config  # noqa: PLC0415 - this module stays importable on its own
+    except Exception:
+        return True
+    return bool(getattr(config, "STT_HINGLISH_PROMPT", True))
 
 
 tracker = LanguageTracker()

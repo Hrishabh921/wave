@@ -256,6 +256,16 @@ class Config:
     # and the two are joined (voice/endpoint_cues.py). false = off.
     STT_CONTINUATION = os.getenv("STT_CONTINUATION", "true").strip().lower() not in ("false", "0", "no")
     STT_CONTINUATION_WAIT_S = _float_env("STT_CONTINUATION_WAIT_S", "1.6", min=0.3, max=5)
+    # Tier 60: Whisper decodes English with the Roman Hinglish prompt too
+    # (voice/language.py). Without it, Hindi speech heard while the talk was
+    # in English came back translated into English, and Wave kept answering
+    # in English. false = no prompt in English (a little better for people
+    # who only speak English: 15.8% vs 16.9% word errors on English clips).
+    STT_HINGLISH_PROMPT = os.getenv("STT_HINGLISH_PROMPT", "true").strip().lower() not in ("false", "0", "no")
+    # Tier 60: the one-second room-noise reading taken when Wave starts (it
+    # sets how loud speech must be). The test suite switches it off - it
+    # opened the real microphone.
+    STT_STARTUP_CALIBRATION = os.getenv("STT_STARTUP_CALIBRATION", "true").strip().lower() not in ("false", "0", "no")
     # Tier 39: while Wave is AWAKE or speaking, other apps (YouTube, Spotify
     # ...) play at this share of their own volume, and get it back after
     # (voice/ducking.py - per-app volume, Wave itself never touched).

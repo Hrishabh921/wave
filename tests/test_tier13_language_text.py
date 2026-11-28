@@ -69,7 +69,8 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(tr.whisper_language(), "en", "Hinglish decodes as English so it stays in Latin letters")
         self.assertIn("kholo", tr.initial_prompt())
         tr.observe("set a timer for ten minutes")
-        self.assertIsNone(tr.initial_prompt())
+        # Tier 60: English keeps the Roman Hinglish prompt, so Hindi said next isn't translated
+        self.assertIn("kholo", tr.initial_prompt())
         self.assertEqual(tr.google_language("hi-IN"), "en-IN")
 
     def test_whisper_hearing_hindi_in_latin_letters_is_hinglish(self):

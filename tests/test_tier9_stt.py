@@ -147,8 +147,11 @@ class RecalibrateTests(_BaseSTTTestCase):
         _install_fakes(self)
         import importlib
         sttmod = importlib.reload(self.sttmod)
-        with mock.patch.object(sttmod.sr, "Microphone", side_effect=OSError("no mic")):
+        # Tier 60: the suite skips the startup reading; this test wants it (on a fake mic)
+        with mock.patch.object(sttmod.sr, "Microphone", side_effect=OSError("no mic")) as mic, \
+                mock.patch.object(sttmod.config, "STT_STARTUP_CALIBRATION", True):
             receiver = sttmod.SpeechReceiver()   # must not raise
+        mic.assert_called_once()                  # the reading was tried
         self.assertEqual(receiver.baseline_energy, 0.0)
 
 
@@ -286,7 +289,9 @@ class RecognizeWithWhisperTests(_BaseSTTTestCase):
         fake_model.transcribe.assert_called_once()
         args, kwargs = fake_model.transcribe.call_args
         self.assertIsNone(kwargs["language"])
-        self.assertIsNone(kwargs["initial_prompt"])
+        # Tier 60: the Roman Hinglish prompt from the first word on - without
+        # one, Whisper translated Hindi speech into English.
+        self.assertEqual(kwargs["initial_prompt"], self.sttmod.language.HINGLISH_PROMPT)
         self.assertEqual(kwargs["beam_size"], 5)
         self.assertTrue(kwargs["vad_filter"])
 

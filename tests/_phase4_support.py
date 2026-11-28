@@ -99,9 +99,12 @@ if "settings.config" in sys.modules:
 # off for every machine now, and those tests switch it on with a temp folder.
 # Tier 55: and never load a real Whisper model in the background when a test
 # starts a mic worker (FASTER_WHISPER_PRELOAD).
+# Tier 60: and never open the real microphone for the room-noise reading
+# importing voice.stt took (STT_STARTUP_CALIBRATION) - recalibrate() tests
+# give it a fake microphone.
 for _flag in ("MEMORY_PEOPLE_GRAPH", "MEMORY_EPISODIC", "MEMORY_DECAY", "WEB_GROUNDING", "CONTEXT_LINE",
               "ECHO_GUARD", "AEC_SYSTEM_REFERENCE", "PROACTIVE_LLM_REWORD_ENABLED", "CONTEXTUAL_REMINDER_LLM",
-              "NOTES_RAG_ENABLED", "FASTER_WHISPER_PRELOAD"):
+              "NOTES_RAG_ENABLED", "FASTER_WHISPER_PRELOAD", "STT_STARTUP_CALIBRATION"):
     os.environ.setdefault(_flag, "false")
     if "settings.config" in sys.modules:
         setattr(sys.modules["settings.config"].config, _flag, False)

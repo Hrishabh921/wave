@@ -2006,6 +2006,13 @@ class MainWindow(QMainWindow):
         self.btn_empty_trash.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_empty_trash.clicked.connect(self._empty_trash_clicked)
         head.addWidget(self.btn_empty_trash)
+        # Tier 60: delete every entry (each row also has its own delete button)
+        self.btn_clear_activity = QPushButton("Clear all")
+        self.btn_clear_activity.setProperty("class", "DangerPill")
+        self.btn_clear_activity.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_clear_activity.setToolTip("Delete every entry in this list")
+        self.btn_clear_activity.clicked.connect(self._clear_activity_clicked)
+        head.addWidget(self.btn_clear_activity)
         pv.addLayout(head)
 
         self.activity_note = QLabel("")
@@ -2060,6 +2067,16 @@ class MainWindow(QMainWindow):
             done = QLabel("Undone")
             done.setStyleSheet(f"color: {t.text_faint}; font-size: 11px; background: transparent; border: none;")
             row.addWidget(done)
+        delete = QPushButton()      # Tier 60
+        delete.setProperty("class", "IconBtn")
+        delete.setFixedSize(30, 30)
+        delete.setCursor(Qt.CursorShape.PointingHandCursor)
+        delete.setToolTip("Delete this entry")
+        delete.setStyleSheet(f"QPushButton {{ background-color: {t.bg_surface}; border: none; border-radius: 15px; }}"
+                             f"QPushButton:hover {{ background-color: {t.surface_hover}; }}")
+        Icon.set_btn_icon(delete, "trash", t.text_muted, 15)
+        delete.clicked.connect(lambda _=False, r=rec: self._delete_activity_clicked(r))
+        row.addWidget(delete)
         return entry
 
     def _refresh_activity_page(self):
@@ -2081,6 +2098,7 @@ class MainWindow(QMainWindow):
         for rec in rows:
             layout.addWidget(self._make_activity_row(rec))
         self.btn_undo_last.setEnabled(any(r.reversible for r in rows))
+        self.btn_clear_activity.setEnabled(bool(rows))
         self._update_trash_note()
 
     def _update_trash_note(self):
@@ -2161,6 +2179,27 @@ class MainWindow(QMainWindow):
             count = undo_mod.trash.empty()
             self.toast.show(f"Trash emptied ({count} item{'s' if count != 1 else ''}).", "success")
             self._update_trash_note()
+
+    # Tier 60: deleting entries - one with its trash button, or all of them.
+    def _delete_activity_clicked(self, rec):
+        if rec.reversible:
+            reply = QMessageBox.question(self, "Delete entry",
+                                         "Delete this entry? Its Undo goes with it, so this action can't be undone afterwards.",
+                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+        audit_mod.audit.delete(rec.id)
+        self._refresh_activity_page()
+
+    def _clear_activity_clicked(self):
+        reply = QMessageBox.question(self, "Clear activity",
+                                     "Delete every entry in the Activity list? Their Undo goes with them. "
+                                     "Files already in Wave's trash stay there until it empties.",
+                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if reply == QMessageBox.StandardButton.Yes:
+            audit_mod.audit.clear()
+            self.toast.show("Activity cleared.", "success")
+            self._refresh_activity_page()
 
     # ==================== HOT-RELOAD SKILLS (Phase 4) ====================
     def _start_skill_watcher(self):

@@ -205,6 +205,9 @@ class MemoryStore:
     def update_async(self, rec: ActionRecord) -> None:
         pass
 
+    def delete_async(self, rec: ActionRecord) -> None:
+        pass
+
     def load_recent(self, limit: int) -> List[ActionRecord]:
         return []
 
@@ -313,6 +316,17 @@ class DbStore:
                 return  # never reached (or will never reach) disk - nothing to update there
             self.dbm.update_action(rec.id, result=rec.result, status=rec.status,
                                    undone_at=rec.undone_at, undo_kind=rec.undo_kind)
+        self._writer.submit(_job)
+
+    def delete_async(self, rec: ActionRecord) -> None:
+        """Tier 60: enqueue rec's DELETE (one entry deleted on the Activity
+        page). Reads rec.id at RUN time, like update_async: an INSERT of the
+        same row still queued ahead of it patches the real id on first (see
+        Audit._on_insert_done)."""
+        def _job():
+            if rec.id <= 0:
+                return  # never reached disk - nothing to delete there
+            self.dbm.delete_action(rec.id)
         self._writer.submit(_job)
 
     def load_recent(self, limit):
@@ -492,7 +506,7 @@ class Audit:
 
     # ---- listeners ----
     def add_listener(self, callback: Callable[[str, ActionRecord], None]):
-        """callback(event, record) with event in {"started", "added", "updated", "cleared"};
+        """callback(event, record) with event in {"started", "added", "updated", "deleted", "cleared"};
         runs in the thread that caused the change - hop to the GUI thread before touching
         widgets.
 
@@ -577,13 +591,18 @@ class Audit:
         or cleared out in the meantime, in which case there's nothing left
         to patch - and fires an "updated" notification so anything
         tracking the row by id (the Activity page, a later mark_undone())
-        sees the real one instead of the placeholder."""
+        sees the real one instead of the placeholder.
+
+        Tier 60: the id is patched on even when the row has already left
+        self._rows - one deleted from the Activity page before its INSERT
+        ran still has a DELETE queued behind it (DbStore.delete_async),
+        which needs the real id to find the row on disk."""
         if not new_id:
             return  # the write failed - db_manager.insert_action already logged why; keep the placeholder id
         with self._lock:
+            rec.id = new_id
             if not any(r is rec for r in self._rows):  # identity, not equality - see this method's own docstring
                 return
-            rec.id = new_id
         self._notify("updated", replace(rec))
 
     def record(self, tool: str, args: Optional[dict] = None, result: str = "", status: Optional[str] = None,
@@ -641,6 +660,29 @@ class Audit:
             # here, just moved to run time instead of enqueue time).
             self._store.update_async(target)
         self._notify("updated", snapshot)
+        return True
+
+    def delete(self, action_id: int) -> bool:
+        """Tier 60: removes one entry (the delete button on the Activity
+        page) - from memory now, from the database on the store's writer,
+        whether or not new history is being saved (a row saved earlier is
+        still on disk). Its Undo goes with it; a file it moved to Wave's
+        trash stays there until the trash empties. False if there's no
+        entry with that id."""
+        self._ensure_loaded()
+        with self._lock:
+            idx = next((i for i, r in enumerate(self._rows) if r.id == action_id), None)
+            if idx is None:
+                return False
+            target = self._rows.pop(idx)
+            snapshot = replace(target)
+        delete = getattr(self._store, "delete_async", None)     # a test's own store may not have one
+        if callable(delete):
+            try:
+                delete(target)    # the live object: its real id may still be on the way
+            except Exception:
+                logger.exception("Couldn't delete the action log row")
+        self._notify("deleted", snapshot)
         return True
 
     def clear(self):

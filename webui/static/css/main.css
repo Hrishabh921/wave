@@ -534,6 +534,8 @@ canvas.disc { width: 76px; height: 76px; flex: none; }
 .entry .e-title { color: var(--text-main); font-size: 12px; font-weight: 400; line-height: 1.33; }
 .entry .e-sub { color: var(--text-faint); font-size: 11px; line-height: 1.33; }
 .entry .btn.action { width: 70px; flex: none; padding: 10px 6px; }
+.entry .btn.icon-btn.e-delete { width: 30px; height: 30px; flex: none; border-radius: 15px; }
+.transparent-panels .entry .btn.icon-btn.e-delete:hover { background-color: var(--surface-hover); }
 .empty-note { color: var(--text-faint); font-size: 12px; padding: 20px; line-height: 1.33; }
 
 /* wrap_scroll() pages, continued: the viewport's selector-less

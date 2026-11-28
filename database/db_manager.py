@@ -2210,6 +2210,17 @@ class DatabaseManager:
             logger.error(f"Failed to prune action log: {e}")
             return 0
 
+    def delete_action(self, action_id: int) -> bool:
+        """Tier 60: one row - the delete button on an Activity entry."""
+        try:
+            with self.get_connection() as conn:
+                conn.execute("DELETE FROM action_log WHERE id = ?", (action_id,))
+                conn.commit()
+            return True
+        except Exception as e:
+            logger.error(f"Failed to delete action {action_id}: {e}")
+            return False
+
     def clear_actions(self) -> bool:
         try:
             with self.get_connection() as conn:

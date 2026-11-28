@@ -103,6 +103,31 @@ def collapse_repetitions(text: str, min_words: int = 3, max_repeats: int = 2) ->
     return " ".join(out)
 
 
+def is_prompt_echo(text: str, prompt: Optional[str], min_items: int = 4, share: float = 0.75,
+                   min_run_words: int = 6) -> bool:
+    """Tier 60: Whisper writes its own decoding prompt back on silence or
+    noise, over and over - "Baby, Dodo, Chrome, YouTube, Spotify." (the wake
+    words and known names it was handed). True when `text` is a list of at
+    least `min_items` DIFFERENT comma-separated items and at least `share`
+    of them are items of `prompt`, or when it is `min_run_words` or more
+    words of the prompt word for word ("Haan, theek hai. Wave, Chrome
+    kholo."). A real "Hey Wave", "Baby, play Kesariya", "Haan, theek hai,
+    Chrome kholo" (three items, five words) or "Dodo, Dodo, Dodo" (one item,
+    called three times) never counts."""
+    if not text or not prompt:
+        return False
+    run = normalize(text)
+    if len(run.split()) >= min_run_words and f" {run} " in f" {normalize(prompt)} ":
+        return True
+    items = {normalize(x) for x in re.split(r"[,;]", text)}
+    items.discard("")
+    if len(items) < min_items:
+        return False
+    known = {normalize(x) for x in re.split(r"[,.;]", prompt)}
+    known.discard("")
+    return sum(1 for x in items if x in known) >= share * len(items)
+
+
 def judge(text: str, segments: Optional[Sequence[SegmentInfo]] = None, audio_s: float = 0.0,
           snr_db: Optional[float] = None, min_confidence: float = 0.35) -> Verdict:
     """The decision voice/stt.py applies to a Whisper transcript.

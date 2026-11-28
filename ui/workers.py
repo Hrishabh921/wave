@@ -298,6 +298,8 @@ class ContinuousMicWorker(QThread):
             while self.is_running:
                 self._sync_captions()
                 gate = self._gate_in_use() if self.mode == "SLEEPING" else None
+                # Tier 60: while asleep, only speech addressed to Wave gets the rest joined on
+                stt_engine.wake_phrases = self._all_wake_phrases() if self.mode == "SLEEPING" else None
                 text = stt_engine.listen(wake_gate=gate)
                 if not self.is_running:
                     break
@@ -305,6 +307,7 @@ class ContinuousMicWorker(QThread):
                     self.utterance_done.emit()
                 self.handle_text(text)
         finally:
+            stt_engine.wake_phrases = None
             stt_engine.set_level_callback(None)
             set_partial = getattr(stt_engine, "set_partial_callback", None)
             if callable(set_partial):

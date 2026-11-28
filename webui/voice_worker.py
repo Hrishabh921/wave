@@ -126,7 +126,8 @@ class WebContinuousMicWorker(threading.Thread):
         """True when `heard` is just a wake word (plus filler), nothing more."""
         if not heard:
             return False
-        addressed, rest = voice_commands.strip_wake_phrase(heard, self._all_wake_phrases(), allow_bare_name=False)
+        addressed, rest = voice_commands.strip_wake_phrase(heard, self._all_wake_phrases(), allow_bare_name=False,
+                                                           lenient=True)    # Tier 60: "Good Dodo." too
         return addressed and voice_commands.is_filler_only(rest)
 
     def _wake_hint(self):
@@ -271,6 +272,7 @@ class WebContinuousMicWorker(threading.Thread):
                 self._sync_captions()
                 gate = self._gate_in_use() if self.mode == "SLEEPING" else None
                 stt_engine.wake_hint = self._wake_hint() if self.mode == "SLEEPING" else None
+                stt_engine.wake_phrases = self._all_wake_phrases() if self.mode == "SLEEPING" else None   # Tier 60
                 text = stt_engine.listen(wake_gate=gate)
                 if not self.is_running:
                     break
@@ -279,6 +281,7 @@ class WebContinuousMicWorker(threading.Thread):
                 self.handle_text(text)
         finally:
             stt_engine.wake_hint = None
+            stt_engine.wake_phrases = None
             stt_engine.set_level_callback(None)
             set_partial = getattr(stt_engine, "set_partial_callback", None)
             if callable(set_partial):

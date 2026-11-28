@@ -195,7 +195,8 @@ def _wake_regex(phrase: str) -> "re.Pattern":
     words = [re.escape(w) for w in normalize_utterance(phrase).split()]
     if not words:
         return None
-    filler = r"(?:(?:ok|okay|hey|hi|hello|acha|achha|arre|um|uh)[\s,.!?-]+)*"
+    # Tier 60: + the Hinglish ways of calling someone ("Oye Dodo", "Suno babu")
+    filler = r"(?:(?:ok|okay|hey|hi|hello|acha|achha|accha|arre|arey|oye|oy|o|oh|haan|suno|um|uh|hmm)[\s,.!?-]+)*"
     body = r"[\s,.!?-]+".join(words)
     return re.compile(r"^[\s,.!?-]*" + filler + body + r"(?![\wऀ-ॿ])[\s,.!?:;。、，！？-]*", re.IGNORECASE)
 
@@ -208,8 +209,13 @@ def _wake_regex(phrase: str) -> "re.Pattern":
 WAKE_SPELLINGS = {
     "baby": ("bebi", "beby", "बेबी", "बेबि", "بے بی", "بیبی"),
     "babu": ("baboo", "babbu", "babuu", "बाबू", "बाबु", "بابو", "бабу", "бабu"),
-    "dodo": ("do do", "doh doh", "dodoo", "dodu", "डोडो", "डो डो", "ڈوڈو", "ドードー", "どーどー"),
-    "suar": ("suwar", "sooar", "suvar", "suaar", "sua", "सूअर", "सुअर", "सूवर", "سوار", "スワー"),
+    "dodo": ("do do", "doh doh", "dodoo", "dodu", "doddo", "डोडो", "डो डो", "ڈوڈو", "ドードー", "どーどー"),
+    # Tier 60: Whisper medium writes "Suar" as "Suora" / "Suara"
+    "suar": ("suwar", "sooar", "suvar", "suaar", "sua", "suora", "suara", "सूअर", "सुअर", "सूवर", "سوار",
+             "スワー"),
+    "hey wave": ("hey way", "hey wav", "hay wave", "hey wev"),
+    "hello wave": ("hello way", "hello wav", "hallo wave", "halo wave"),
+    "wake up": ("wakeup", "wake-up"),
 }
 
 
@@ -224,26 +230,64 @@ def wake_spellings(phrases: Iterable[str]) -> list:
     return out
 
 
+_SENTENCE_END_RE = re.compile(r"[.!?।]+\s+")
+_SHORT_WAKE_WORDS = 3
+
+
+def _after_wake(rest: str, rx, rxs) -> str:
+    """What follows a wake phrase. Tier 60: a call is one call however it's
+    made - "Dodo, Dodo, Dodo", "Baby, wake up" - so the same phrase said again
+    is dropped, and a remainder made only of wake phrases is no command."""
+    m = rx.match(rest)
+    while m and m.end() > 0:
+        rest = rest[m.end():]
+        m = rx.match(rest)
+    left = rest
+    for _ in range(4):
+        hit = next((h for h in (r.match(left) for r in rxs) if h and h.end() > 0), None)
+        if hit is None:
+            break
+        left = left[hit.end():]
+    return "" if is_filler_only(left) else rest.strip()
+
+
 def strip_wake_phrase(text: str, wake_phrases: Iterable[str],
-                      allow_bare_name: bool = True) -> Tuple[bool, str]:
+                      allow_bare_name: bool = True, lenient: bool = False) -> Tuple[bool, str]:
     """(addressed, remainder). `addressed` is True if `text` starts with one
     of `wake_phrases` (or, with allow_bare_name, with "Wave" followed by a
     word boundary - "Wave, open Chrome"); `remainder` is the ORIGINAL text
     after it, so its casing/punctuation reach the brain unchanged. If not
     addressed, remainder is `text` stripped. Tier 30: each wake phrase also
-    matches its WAKE_SPELLINGS."""
+    matches its WAKE_SPELLINGS.
+
+    Tier 60, `lenient` (while Wave is asleep - nothing else would act on the
+    text anyway): a wake phrase also counts at the start of a LATER sentence
+    ("It is raining today. Dodo, open Chrome" -> "open Chrome"), and in a
+    short utterance anywhere ("Good Dodo." -> just wake up). Live, "Dodo."
+    was heard right but never woke Wave: it came after another sentence, or
+    with a word in front."""
     text = text or ""
     phrases = sorted({p for p in wake_spellings(wake_phrases) if p and normalize_utterance(p)},
                      key=lambda p: len(normalize_utterance(p)), reverse=True)
     if allow_bare_name:
         phrases += ["hey wave", "hello wave", "okay wave", "ok wave", "wave"]
-    for phrase in phrases:
-        rx = _wake_regex(phrase)
-        if rx is None:
-            continue
+    rxs = [rx for rx in (_wake_regex(p) for p in phrases) if rx is not None]
+    for rx in rxs:
         m = rx.match(text)
         if m:
-            return True, text[m.end():].strip()
+            return True, _after_wake(text[m.end():], rx, rxs)
+    if lenient:
+        for cut in (m.end() for m in _SENTENCE_END_RE.finditer(text)):
+            tail = text[cut:]
+            for rx in rxs:
+                m = rx.match(tail)
+                if m:
+                    return True, _after_wake(tail[m.end():], rx, rxs)
+        words = normalize_utterance(text).split()
+        if 0 < len(words) <= _SHORT_WAKE_WORDS:
+            padded = f" {' '.join(words)} "
+            if any(f" {normalize_utterance(p)} " in padded for p in phrases):
+                return True, ""
     return False, text.strip()
 
 
@@ -337,7 +381,8 @@ def decide(text: str, mode: str, wake_phrases: Iterable[str], tts_active: bool,
     if not normalize_utterance(text) and not wake_detected:
         return MicDecision(IGNORE)
 
-    addressed, remainder = strip_wake_phrase(text or "", wake_phrases, allow_bare_name=(mode == "AWAKE"))
+    addressed, remainder = strip_wake_phrase(text or "", wake_phrases, allow_bare_name=(mode == "AWAKE"),
+                                             lenient=(mode == "SLEEPING"))
     if wake_detected:
         # The acoustic model heard the wake word; the recognizer may have
         # written it as "hey way" / "a wave" - don't send that to the brain.
