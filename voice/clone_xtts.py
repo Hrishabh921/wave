@@ -15,6 +15,9 @@ import os
 import numpy as np
 
 logger = logging.getLogger("TTS.clone")
+# Tier 59: why the cloned voice can't load must reach wave_voice_clone.log
+# whatever coqui does to its own "TTS" loggers.
+visible = logging.getLogger("WaveClone")
 
 # What XttsVoice needs from the loaded model, and the generation settings
 # XTTS-v2's own synthesize() reads from its config.
@@ -124,17 +127,53 @@ def cached_model_dir(model_name: str):
         item = manager.models_dict[model_type][lang][dataset][model]
         repo_id = item.get("repo_id")
         if not repo_id:
+            visible.warning(f"{model_name}: coqui lists no Hugging Face repo for it - loading it by name.")
             return None
-        if not ModelManager.tos_agreed(item, manager.output_prefix / f"{model_type}--{lang}--{dataset}--{model}"):
-            return None
+        dir_name = f"{model_type}--{lang}--{dataset}--{model}"
+        if not ModelManager.tos_agreed(item, manager.output_prefix / dir_name):
+            found = licence_recorded(dir_name)
+            if found is None:
+                visible.warning(f"{model_name}: its licence hasn't been accepted on this PC (no tos_agreed.txt in "
+                                f"{manager.output_prefix / dir_name}) - the cloned voice can't load until it is.")
+                return None
+            # Tier 59: accepted before, on this PC - coqui just looks in another
+            # folder now (it goes by TTS_HOME / XDG_DATA_HOME / the registry).
+            visible.warning(f"{model_name}: coqui looked for the licence agreement in {manager.output_prefix} "
+                            f"(TTS_HOME={os.environ.get('TTS_HOME')!r}, XDG_DATA_HOME="
+                            f"{os.environ.get('XDG_DATA_HOME')!r}); using the one accepted in {found}.")
+            os.environ["COQUI_TOS_AGREED"] = "1"
         folder = snapshot_download(repo_id, allow_patterns=item.get("allow"), ignore_patterns=item.get("ignore"),
                                    local_files_only=True)
     except Exception as e:
-        logger.info(f"No local copy of {model_name} to load directly ({type(e).__name__}: {e}).")
+        visible.warning(f"No local copy of {model_name} to load directly ({type(e).__name__}: {e}).")
         return None
     folder = os.path.abspath(folder)
     if all(os.path.isfile(os.path.join(folder, name)) for name in MODEL_FILES):
         return folder
+    visible.warning(f"{folder} lacks one of {MODEL_FILES} - loading {model_name} by name.")
+    return None
+
+
+def licence_recorded(dir_name: str):
+    """Tier 59: where this PC's user accepted a coqui model's licence before
+    (its tos_agreed.txt), or None. Looks where coqui looks now and in the
+    standard Windows place: started from Wave on the owner's PC, from
+    2026-11-25 coqui stopped finding the agreement written on 2026-11-18 -
+    its folder comes from TTS_HOME / XDG_DATA_HOME / the registry - and
+    asked again with input(), which nothing answers: every cloned-voice
+    start since failed with "EOFError: EOF when reading a line"."""
+    candidates = []
+    try:
+        from trainer.io import get_user_data_dir  # noqa: PLC0415
+        candidates.append(os.path.join(str(get_user_data_dir("tts")), dir_name))
+    except Exception:
+        pass
+    for base in (os.environ.get("LOCALAPPDATA"), os.path.join(os.path.expanduser("~"), "AppData", "Local")):
+        if base:
+            candidates.append(os.path.join(base, "tts", dir_name))
+    for folder in candidates:
+        if os.path.isfile(os.path.join(folder, "tos_agreed.txt")):
+            return folder
     return None
 
 
