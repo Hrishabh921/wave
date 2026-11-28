@@ -154,7 +154,7 @@ class RedactionFilterTests(unittest.TestCase):
 
     def tearDown(self):
         config.REDACT_SECRETS_ENABLED = self._enabled
-        lc.setup(data_dir=tempfile.mkdtemp(), env={}, force=True)
+        lc.setup(data_dir=S._TEST_DATA, env={}, force=True)    # Tier 61: back to the run's own temp log
 
     def _log_path(self):
         return os.path.join(self.tmp, lc.LOG_FILENAME)

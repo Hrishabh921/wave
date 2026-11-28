@@ -2,6 +2,16 @@
 
 This file tracks Wave's tier-by-tier build, not semantic-version releases - each entry is one roadmap tier, not a numbered version. Full detail for Tiers 10-22 lives in the matching "Shipped in Tier N" section of [`Readme.MD`](Readme.MD) and the matching "Status — shipped" block in [`docs/ROADMAP_BEAT_SARA.md`](docs/ROADMAP_BEAT_SARA.md); this file is a summary, not the source of truth.
 
+## Tier 61 — Test runs stay out of Wave's real data folder (2026-11-28)
+
+The owner agreed to stop test runs writing into Wave's real `wave_system.log`. Checking a full run file by file showed the log was the smallest part of it: running from source, Wave's data folder IS the project folder, and every test imports `settings.config`. Each full run:
+- wrote ~85 audit rows into the real database's `action_log` - fake "turned wifi off", "volume up", "closed app", "deleted file" entries on the owner's Activity page, pushing real ones out of the 1,000 kept (of the 1,008 rows there, 846 fall inside saved test-run windows or name temp folders);
+- wrote ~800 lines into the real `wave_system.log` (fake transcripts among them, "Recognized (google): hello there"), including from a process a test starts (`python -c "import voice.tts"`);
+- captured the real screen into `screenshots/` (`pyautogui.screenshot()` was real) - deleting the oldest of the 15 internal captures kept;
+- rewrote `model_router.json`, and appended to `data/unmatched_utterances.jsonl` - a path relative to the current folder, so the real file from the project folder and the tracked `tests/data/` copy from `tests/`.
+
+Now `tests/_phase4_support.py` sets `WAVE_DATA_DIR` (settings/config.py's own override) to the run's temp folder - for the test process and every process a test starts - points `UNMATCHED_LOG_PATH` there, sets up logging there first, and gives pyautogui a `screenshot()` that returns a small black image instead of reading the screen. At exit the log file is detached before the folder is deleted. Checked by snapshotting all 538 files in the project folder around a full run: nothing changed (before the change: the log, the database, `model_router.json`, the unmatched log and two screenshots). `tests/test_tier20_redaction.py` put the logger back into a fresh temp folder it never removed - it goes back to the run's own now; `tests/test_tier32_speaker_id.py`'s real-model test finds the downloaded model in the project folder explicitly. 6 new tests in `tests/test_no_real_data.py`. The rows earlier runs left in the owner's Activity log and unmatched log are still there.
+
 ## Tier 60 — Every wake word wakes Wave, Hindi stays Hinglish, and Activity entries can be deleted (2026-11-28)
 
 The owner: any of their wake words should wake Wave, not only "Baby"; Wave should talk to them in Hinglish; and there should be a way to delete activities.

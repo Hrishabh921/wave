@@ -21,6 +21,48 @@ _TEST_DATA = tempfile.mkdtemp(prefix="wave_tests_")
 os.environ.setdefault("TTFA_LOG_PATH", os.path.join(_TEST_DATA, "ttfa.jsonl"))
 atexit.register(shutil.rmtree, _TEST_DATA, ignore_errors=True)
 
+# Tier 61: and Wave's data folder - database, wave_system.log, screenshots,
+# settings, trash, model_router.json - is that temp folder too, in this
+# process and in every process a test starts (they inherit WAVE_DATA_DIR,
+# settings/config.py's own override). It was the developer's real folder:
+# each full run wrote ~85 audit rows into the real database's action_log -
+# fake "turned wifi off" / "volume up" / "closed app" entries on the owner's
+# Activity page, pushing their real ones out - ~800 lines into the real log,
+# a capture of the real screen into screenshots/ (deleting the oldest real
+# capture past the 15 kept), and rewrote model_router.json.
+os.environ["WAVE_DATA_DIR"] = _TEST_DATA
+# brain/unmatched_log.py writes data/unmatched_utterances.jsonl relative to
+# the CURRENT folder: the tracked tests/data/ copy from tests/, the real one
+# from the project folder.
+os.environ["UNMATCHED_LOG_PATH"] = os.path.join(_TEST_DATA, "unmatched_utterances.jsonl")
+if "settings.config" in sys.modules:
+    sys.modules["settings.config"].config.UNMATCHED_LOG_PATH = os.environ["UNMATCHED_LOG_PATH"]
+    if os.path.abspath(sys.modules["settings.config"].config.DATA_DIR) != os.path.abspath(_TEST_DATA):
+        sys.stderr.write("WARNING: settings.config was imported before tests/_phase4_support.py - this run "
+                         "uses the REAL data folder. Import _phase4_support first.\n")
+# The log goes there even then; once configured, the setup() settings.config
+# makes is a no-op. tests/test_phase8_logging.py points it at its own folders
+# and puts it back.
+from settings import logging_config as _logging_config  # noqa: E402
+_logging_config.setup(_TEST_DATA, force=True)
+import logging as _logging  # noqa: E402
+
+
+def _close_run_log():
+    """At exit, before the rmtree above (atexit runs last-in, first-out):
+    without its handlers on the root logger, a daemon thread logging late
+    can't reopen the file and keep the folder from being deleted."""
+    root = _logging.getLogger()
+    for h in list(root.handlers):
+        root.removeHandler(h)
+        try:
+            h.close()
+        except Exception:
+            pass
+
+
+atexit.register(_close_run_log)
+
 # Tests never open the real microphone. With the default capture engine,
 # SpeechReceiver.listen() started the continuous stream (voice/capture.py) on
 # the developer's real mic, transcribed whatever the room said - 25 streams
@@ -175,6 +217,26 @@ try:
         if hasattr(_pyautogui, _name):
             setattr(_pyautogui, _name, (lambda n: lambda *a, **k: PYAUTOGUI_CALLS.append((n, a, k)))(_name))
 except BaseException:      # not installed / no display: the tests' own fakes stand in
+    pass
+
+
+def _blank_screenshot(imageFilename=None, region=None, **_kwargs):
+    """Tier 61: pyautogui.screenshot() without reading the real screen - a
+    full run captured the owner's screen (vision/screen_capture.py's internal
+    captures, AppController.take_screenshot). A small black image, saved
+    when a file name is given, like the real one."""
+    from PIL import Image  # noqa: PLC0415
+    size = (int(region[2]), int(region[3])) if region else (64, 36)
+    image = Image.new("RGB", size)
+    if imageFilename:
+        image.save(imageFilename)
+    return image
+
+
+try:
+    if "_pyautogui" in globals():
+        _pyautogui.screenshot = _blank_screenshot
+except BaseException:
     pass
 
 

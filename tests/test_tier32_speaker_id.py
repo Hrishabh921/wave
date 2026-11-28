@@ -451,12 +451,17 @@ class DownloadScriptTests(unittest.TestCase):
         self.assertEqual([f for f in os.listdir(tmp) if f.endswith(".part")], [])
 
 
-@unittest.skipUnless(os.path.isfile(sid.default_model_path()), "the speaker model isn't downloaded here")
+# The downloaded model in the project folder - Tier 61 gave the run its own
+# temp data folder, where default_model_path() finds nothing.
+_REAL_MODEL = os.path.join(S.ROOT, "voice_models", "speaker", sid.MODEL_FILE)
+
+
+@unittest.skipUnless(os.path.isfile(_REAL_MODEL), "the speaker model isn't downloaded here")
 class RealModelTests(unittest.TestCase):
     def test_the_real_model_gives_a_stable_192_d_voice_embedding_quickly(self):
         tmp = tempfile.mkdtemp(prefix="wave_speaker_real_")
         self.addCleanup(shutil.rmtree, tmp, True)
-        verifier = sid.SpeakerVerifier(voiceprint_path=os.path.join(tmp, "vp.npz"))
+        verifier = sid.SpeakerVerifier(model_path=_REAL_MODEL, voiceprint_path=os.path.join(tmp, "vp.npz"))
         self.assertTrue(verifier._ready_model())
         x = tone(180, 2.0, seed=9)
         started = time.monotonic()
