@@ -128,7 +128,8 @@ class WindowsGoldenTests(unittest.TestCase):
         from automation.app_control import AppController
         from test_tier63_whatsapp_desktop import FakeWhatsApp
         app = FakeWhatsApp(chats=["Riya"])
-        with sc.instrumented(sc.Recorder()), mock.patch.object(WindowsBackend, "_whatsapp_desktop", lambda s: app),                 mock.patch.object(WindowsBackend, "_whatsapp_keys", lambda s: app.keys):
+        with sc.instrumented(sc.Recorder()), mock.patch.object(WindowsBackend, "_whatsapp_desktop", lambda s: app), \
+                mock.patch.object(WindowsBackend, "_whatsapp_keys", lambda s: app.keys):
             reply = AppController.send_whatsapp_message("Riya", "my secret plan")
         self.assertEqual(app.sent, [("Riya", "my secret plan")])
         row = self.audit.recent(1)[0]

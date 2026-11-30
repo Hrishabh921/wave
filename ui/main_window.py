@@ -2383,7 +2383,9 @@ class MainWindow(QMainWindow):
             if hasattr(sp, "tts_vol_slider"):
                 data["tts_volume"] = sp.tts_vol_slider.value()
             if hasattr(sp, "wake_combo"):
-                data["wake_word_label"] = sp.wake_combo.currentText()
+                # Tier 64: the picker may show the words in use; the saved label
+                # stays a preset name or "Custom..." (the words are saved too)
+                data["wake_word_label"] = sp.wake_preset(self.wake_phrases) or "Custom..."
                 data["wake_phrases"] = self.wake_phrases
             if hasattr(sp, "stt_lang"):
                 data["stt_lang"] = sp.stt_lang.currentText()
@@ -2459,7 +2461,8 @@ class MainWindow(QMainWindow):
                         self.wake_phrases = data["wake_phrases"]
                         if self.mic_worker:
                             self.mic_worker.set_wake_phrases(self.wake_phrases)
-                    if "wake_word_label" in data:
+                        sp.sync_wake_combo(self.wake_phrases)
+                    elif "wake_word_label" in data:   # saved before the words were
                         sp.wake_combo.blockSignals(True)
                         sp.wake_combo.setCurrentText(data["wake_word_label"])
                         sp.wake_combo.blockSignals(False)

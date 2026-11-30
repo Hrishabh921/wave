@@ -5,11 +5,24 @@ SettingsPanel: the full Settings page (theme picker, voice, hotkeys,
 integrations, etc).
 Split out of the original ui/main_window.py (see ui/common.py for why).
 """
+import re
+
 from ui.common import *
 from ui.theme import ThemeColors
 from ui.effects import add_shadow, make_section_heading, make_divider
 from voice.tts import CLONE_VOICE_ID
 from voice.wakeword import get_wake_gate, reset_wake_gate
+
+
+def parse_wake_words(text: str) -> list:
+    """Tier 64 (webui's parseWakeWords): several wake words, separated by
+    commas, semicolons or new lines - lower case, the first is the main one."""
+    words = []
+    for part in re.split(r"[,\n;]+", text or ""):
+        word = " ".join(part.strip().lower().split())
+        if word and word not in words:
+            words.append(word)
+    return words or ["hey wave"]
 
 
 class SettingsPanel(QWidget):
@@ -326,6 +339,7 @@ class SettingsPanel(QWidget):
         self.wake_combo.addItems(list(self.WAKE_WORD_PRESETS.keys()) + ["Custom..."])
         self.wake_combo.currentTextChanged.connect(self._on_wake_word_change)
         pv.addWidget(self.wake_combo)
+        self.sync_wake_combo()
 
         # ── Tier 11: how the wake word is detected ────
         pv.addWidget(QLabel("Wake Word Detection:"))
@@ -465,17 +479,64 @@ class SettingsPanel(QWidget):
     def _on_tts_volume_change(self, value: int):
         tts_engine.set_volume(value / 100.0)
 
+    # Tier 64: the picker shows the wake words in use - every one, custom ones
+    # too - instead of "Custom...": they head its list (as webui's pages2.js).
+    @staticmethod
+    def wake_set_label(phrases) -> str:
+        return ", ".join(f"{w} (main)" if i == 0 else w for i, w in enumerate(phrases or []))
+
+    def wake_preset(self, phrases):
+        """The preset these wake words are (the "wake up" fallback aside), or None."""
+        words = [p for p in (phrases or []) if p != "wake up"]
+        return next((name for name, preset in self.WAKE_WORD_PRESETS.items() if list(preset) == words), None)
+
+    def sync_wake_combo(self, phrases=None):
+        combo = getattr(self, "wake_combo", None)
+        if combo is None:
+            return
+        if phrases is None:
+            phrases = getattr(getattr(self, "_main", None), "wake_phrases", None)
+        phrases = list(phrases or [])
+        preset = self.wake_preset(phrases)
+        items = list(self.WAKE_WORD_PRESETS.keys()) + ["Custom..."]
+        if not preset and phrases:
+            items.insert(0, self.wake_set_label(phrases))
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItems(items)
+        combo.setCurrentText(preset or items[0])
+        combo.setToolTip("Wake words: " + self.wake_set_label(phrases) if phrases else "")
+        combo.blockSignals(False)
+
+    def _sync_wake_combo_later(self):
+        """sync_wake_combo() once the picker's own change signal has returned:
+        a QComboBox refilled from inside that signal kept showing "Custom..."."""
+        try:
+            QTimer.singleShot(0, lambda: self.sync_wake_combo())
+        except Exception:
+            self.sync_wake_combo()
+
     def _on_wake_word_change(self, label: str):
+        current = list(getattr(self._main, "wake_phrases", None) or [])
+        if current and label == self.wake_set_label(current):
+            return                                   # the words already in use
         if label == "Custom...":
             text, ok = QInputDialog.getText(
-                self, "Custom Wake Word",
-                "What phrase should wake WAVE up?"
-            )
-            phrases = [text.strip().lower()] if ok and text.strip() else ["hey wave"]
+                self, "Custom Wake Words",
+                "What should wake WAVE up? Several are fine - separate them with commas; the first is the main one.",
+                text=", ".join(p for p in current if p != "wake up"))
+            if ok and text.strip():
+                phrases = parse_wake_words(text)
+            elif current:
+                self._sync_wake_combo_later()        # cancelled: the words stay as they were
+                return
+            else:
+                phrases = ["hey wave"]
         else:
-            phrases = self.WAKE_WORD_PRESETS.get(label, [label.lower()])
+            phrases = list(self.WAKE_WORD_PRESETS.get(label, [label.lower()]))
         # "wake up" always works as a universal fallback on top of the preset.
-        phrases = phrases + ["wake up"]
+        if "wake up" not in phrases:
+            phrases = phrases + ["wake up"]
         self._main.wake_phrases = phrases
         if self._main.mic_worker:
             self._main.mic_worker.set_wake_phrases(phrases)
@@ -542,6 +603,7 @@ class SettingsPanel(QWidget):
             return f"Wake word status unavailable: {e}"
 
     def _refresh_wake_status(self):
+        self._sync_wake_combo_later()   # new words - from this page or the first-run wizard
         if hasattr(self, "wake_status_lbl"):
             self.wake_status_lbl.setText(self.wake_status_text())
 

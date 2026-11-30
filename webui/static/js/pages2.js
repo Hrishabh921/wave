@@ -612,7 +612,7 @@
         S.ttsStatus = el("div", { class: "wrap", style: { color: "var(--text-muted)", fontSize: "11.5px", lineHeight: 1.33 } }, "");
         S.rate = new W.Slider(50, 200, 108, (v) => call("apply_setting", "tts_rate", v));
         S.ttsVol = new W.Slider(0, 100, 100, (v) => call("apply_setting", "tts_volume", v));
-        S.wake = new W.Combo(Object.keys(WAKE_PRESETS).concat(["Custom..."]), "Hey Wave", (label) => onWakeWordChange(label));
+        S.wake = new W.Combo(Object.keys(WAKE_PRESETS).concat(["Custom..."]), "Hey Wave", (label) => onWakeWordChange(label), { wrap: true });
         S.wakeEngine = new W.Combo(Object.keys(WAKE_ENGINES), "Automatic", (label) => call("apply_setting", "wake_engine", WAKE_ENGINES[label]).then(refreshWakeStatus));
         S.wakeSens = new W.Slider(10, 90, 50, (v) => { S.wakeTouched = true; call("apply_setting", "wake_sensitivity", v).then(refreshWakeStatus); });
         S.wakeStatus = el("div", { class: "wrap", style: { color: "var(--text-muted)", fontSize: "11.5px", lineHeight: 1.33 } }, "");
@@ -629,7 +629,7 @@
         ]);
     }
     // Tier 30: a custom wake word can be several, comma-separated - the first
-    // is the main one ("baby, babu, dodo, suar").
+    // is the main one ("hey wave, computer, buddy").
     function parseWakeWords(v) {
         const words = [];
         String(v || "").split(/[,\n;]+/).forEach((w) => {
@@ -646,11 +646,30 @@
     }
     App.parseWakeWords = parseWakeWords;
     App.askCustomWakeWords = askCustomWakeWords;
+    // Tier 64: the picker shows the wake words in use - every one, custom ones
+    // too - instead of "Custom...": they head its list, and the line under it
+    // names each of them.
+    function wakeSetLabel(phrases) { return (phrases || []).map((w, i) => (i === 0 ? `${w} (main)` : w)).join(", "); }
+    function wakePreset(phrases) {
+        const words = (phrases || []).filter((p) => p !== "wake up").join("|");
+        return Object.keys(WAKE_PRESETS).find((k) => WAKE_PRESETS[k].join("|") === words) || null;
+    }
+    function syncWakeCombo() {
+        if (!S.wake) return;
+        const phrases = App.state.wakePhrases || [];
+        const preset = wakePreset(phrases);
+        const items = Object.keys(WAKE_PRESETS).concat(["Custom..."]);
+        if (!preset && phrases.length) items.unshift(wakeSetLabel(phrases));
+        S.wake.setItems(items);
+        S.wake.setValue(preset || items[0], false);
+    }
+    App.wakePreset = wakePreset;
     async function onWakeWordChange(label) {
         let phrases;
+        if (label === wakeSetLabel(App.state.wakePhrases)) return;      // the words already in use
         if (label === "Custom...") {
             phrases = await askCustomWakeWords();
-            if (phrases === null) phrases = ["hey wave"];
+            if (phrases === null) { syncWakeCombo(); return; }           // cancelled: the words stay as they were
         } else phrases = WAKE_PRESETS[label] || [label.toLowerCase()];
         if (!phrases.includes("wake up")) phrases = phrases.concat(["wake up"]);
         App.state.wakePhrases = phrases;
@@ -659,9 +678,10 @@
     }
     App.onWakeWordChange = onWakeWordChange;
     function showWakeWords() {
+        syncWakeCombo();
         if (!S.wakeWords) return;
         const p = App.state.wakePhrases || [];
-        S.wakeWords.textContent = p.length ? "Wake words: " + p.map((w, i) => (i === 0 ? `${w} (main)` : w)).join(", ") : "";
+        S.wakeWords.textContent = p.length ? "Wake words: " + wakeSetLabel(p) : "";
     }
     function refreshWakeStatus() {
         showWakeWords();
@@ -915,7 +935,7 @@
             save_chat_history: S.chatHistory.checked, notifications_enabled: S.notifications.checked,
             usage_stats_enabled: S.usageStats.checked, security_mode: S.secMode.value, redact_secrets: S.redact.checked,
             tts_voice: voiceId(S.tts.value) || CLONE_ID, tts_rate: S.rate.value, tts_volume: S.ttsVol.value,
-            wake_word_label: S.wake.value, wake_phrases: App.state.wakePhrases, stt_lang: S.stt.value,
+            wake_word_label: wakePreset(App.state.wakePhrases) || "Custom...", wake_phrases: App.state.wakePhrases, stt_lang: S.stt.value,
             wake_engine: S.wakeEngine.value, tts_local_auto_download: S.localVoice.checked,
             remote_dashboard_enabled: S.remoteEnable.checked, remote_dashboard_port: Number(S.remotePort.value) || 8787,
             avatar_show_on_startup: S.avatarShow.checked, avatar_show_dashboard_on_startup: S.avatarDash.checked,
@@ -954,7 +974,7 @@
         if ("tts_volume" in d) S.ttsVol.set(d.tts_volume, true);
         if (d.stt_lang) S.stt.setValue(d.stt_lang, true);
         if (d.wake_phrases) { App.state.wakePhrases = d.wake_phrases; call("apply_setting", "wake_phrases", d.wake_phrases); showWakeWords(); }
-        if (d.wake_word_label) S.wake.setValue(d.wake_word_label, false);
+        else if (d.wake_word_label) S.wake.setValue(d.wake_word_label, false);   // saved before the words were
         if (d.wake_engine) S.wakeEngine.setValue(d.wake_engine, true);
         if ("wake_sensitivity" in d) S.wakeSens.set(Number(d.wake_sensitivity), true);
         refreshWakeStatus();

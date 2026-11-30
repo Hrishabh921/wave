@@ -212,6 +212,9 @@ button, input, textarea, select { font-family: inherit; }
 }
 .combo-popup .opt { padding: 6px 12px; cursor: pointer; white-space: nowrap; }
 .combo-popup .opt:hover, .combo-popup .opt.sel { background: var(--accent-1); color: #000000; }
+/* Tier 64: a picker whose entries can be long (the wake words in use) shows them whole */
+.combo.wrap-text { white-space: normal; overflow: visible; text-overflow: clip; }
+.combo-popup.wrap-text .opt { white-space: normal; }
 
 /* QSpinBox */
 .spin { background: var(--bg-surface); color: var(--text-main); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 12px; width: 76px; outline: none; user-select: text; }

@@ -542,7 +542,9 @@ class ClientProcessTests(unittest.TestCase):
     def test_the_real_worker_is_started_as_a_module_from_the_repo(self):
         log = os.path.join(self.tmp, "wave_voice_clone.log")
         proc = self.clone_client.CloneVoiceProcess("xtts_v2", r"C:\voice.wav", device="cuda", log_path=log)
-        with mock.patch.object(self.clone_client.subprocess, "Popen", side_effect=OSError("simulated")) as popen:
+        # Tier 64: the licence lookup reads the PC's own folders - not in a test
+        with mock.patch.object(self.clone_client.clone_licence, "accepted", return_value=None), \
+                mock.patch.object(self.clone_client.subprocess, "Popen", side_effect=OSError("simulated")) as popen:
             with self.assertRaises(self.clone_client.CloneProcessError):
                 proc.start(timeout=1)
         command = popen.call_args[0][0]

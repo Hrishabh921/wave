@@ -23,6 +23,7 @@ import time
 import numpy as np
 
 from settings.config import config
+from voice import clone_licence
 from voice import clone_worker  # only for its module name (it runs in its own process)
 
 logger = logging.getLogger("TTS.clone")
@@ -40,6 +41,20 @@ _EXITED = object()
 
 def default_log_path() -> str:
     return os.path.join(config.DATA_DIR, LOG_FILENAME)
+
+
+def worker_environment(model_name: str) -> dict:
+    """The voice-clone process's environment: Wave's own, plus coqui's
+    COQUI_TOS_AGREED=1 once this PC's user has accepted the model's licence
+    (Tier 64, voice/clone_licence.py) - without it the process asks with
+    input(), which nothing answers, and the cloned voice never starts."""
+    env = dict(os.environ)
+    try:
+        if clone_licence.accepted(model_name, config.DATA_DIR):
+            env["COQUI_TOS_AGREED"] = "1"
+    except Exception as e:
+        logger.warning(f"Couldn't check the cloned voice's licence agreement: {e}")
+    return env
 
 
 def _open_log(path: str):
@@ -124,6 +139,8 @@ class CloneVoiceProcess:
             raise CloneProcessError("voice cloning needs Wave's Python environment, not the packaged app")
         command = self._command or [_python_executable(), "-m", clone_worker.__name__, "--model", self.model_name,
                                     "--device", self.device, "--reference", self.reference_path]
+        # a test's own command runs in the test's environment
+        env = worker_environment(self.model_name) if self._command is None else None
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
         log = _open_log(self.log_path)
         if log is not None:
@@ -133,7 +150,7 @@ class CloneVoiceProcess:
         try:
             self._proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                           stderr=log if log is not None else subprocess.DEVNULL,
-                                          cwd=REPO_ROOT, creationflags=flags)
+                                          cwd=REPO_ROOT, creationflags=flags, env=env)
         except OSError as e:
             raise CloneProcessError(f"couldn't start the voice-clone process: {e}") from e
         finally:

@@ -329,9 +329,10 @@
     document.addEventListener("pointerdown", (e) => { if (openPopup && !openPopup.contains(e.target)) closePopup(); }, true);
     window.addEventListener("blur", closePopup);
     class Combo {
-        constructor(items, current, onChange) {
+        constructor(items, current, onChange, opts) {
             this.items = items.slice(); this.value = current !== undefined ? current : items[0]; this.onChange = onChange;
-            this.root = el("div", { class: "combo", tabindex: "0" }, this.value);
+            this.wrap = !!(opts && opts.wrap);   // Tier 64: long entries shown whole, over several lines
+            this.root = el("div", { class: "combo" + (this.wrap ? " wrap-text" : ""), tabindex: "0" }, this.value);
             this.root.addEventListener("click", () => this.open());
             this.root.addEventListener("keydown", (e) => {
                 if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") { e.preventDefault(); this.open(); }
@@ -350,11 +351,12 @@
             if (this.disabled) return;
             closePopup();
             const r = this.root.getBoundingClientRect();
-            const pop = el("div", { class: "combo-popup" }, this.items.map((it) => el("div", {
+            const pop = el("div", { class: "combo-popup" + (this.wrap ? " wrap-text" : "") }, this.items.map((it) => el("div", {
                 class: "opt" + (it === this.value ? " sel" : ""),
                 onClick: () => { closePopup(); this.setValue(it, true); this.root.focus(); },
             }, it)));
             pop.style.left = r.left + "px"; pop.style.minWidth = r.width + "px";
+            if (this.wrap) pop.style.maxWidth = r.width + "px";
             document.body.appendChild(pop);
             const ph = pop.offsetHeight;
             pop.style.top = (r.bottom + ph > window.innerHeight ? Math.max(4, r.top - ph) : r.bottom) + "px";

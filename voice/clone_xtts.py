@@ -161,7 +161,11 @@ def licence_recorded(dir_name: str):
     2026-11-25 coqui stopped finding the agreement written on 2026-11-18 -
     its folder comes from TTS_HOME / XDG_DATA_HOME / the registry - and
     asked again with input(), which nothing answers: every cloned-voice
-    start since failed with "EOFError: EOF when reading a line"."""
+    start since failed with "EOFError: EOF when reading a line".
+    Tier 64: the real reason - the agreement was only ever in the Claude
+    app's private copy of AppData (see voice/clone_licence.py). Wave now
+    starts this process with COQUI_TOS_AGREED=1 when it holds an agreement;
+    this lookup is the fallback."""
     candidates = []
     try:
         from trainer.io import get_user_data_dir  # noqa: PLC0415
