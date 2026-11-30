@@ -208,17 +208,16 @@ class AuditAndUndoThroughTheBrainTests(BrainBase):
     def test_llm_creates_a_file_then_the_user_says_undo(self):
         # Phase 7: create_file is gated now - round 1 still decides to call
         # it, but _dispatch_tool blocks it pending confirmation instead of
-        # running it, so round 2's "reply" is really just the model relaying
-        # that ask (whatever words it uses - the script controls that, same
-        # as any other tool result it composes from).
+        # running it. Tier 62: the gate's own question is the reply - no
+        # round 2 asks the model to relay it (live, it once answered "yes").
+        from brain import confirm_gate  # noqa: PLC0415
         self.srv.script = [
             Reply(200, completion(None, [tool_call("create_file", {"file_name": "ideas.txt", "content": "v1"})])),
-            Reply(200, completion("Sure - want me to go ahead and create ideas.txt?")),
             Reply(200, completion(None, [tool_call("undo_last_action", {})], model="m")),
             Reply(200, completion("Done - I removed it.")),
         ]
         reply = self.brain.think("make a file called ideas.txt")
-        self.assertEqual(reply, "Sure - want me to go ahead and create ideas.txt?")
+        self.assertEqual(reply, confirm_gate.pending_message("create_file", {"file_name": "ideas.txt"}))
         path = os.path.join(self.desktop, "ideas.txt")
         self.assertFalse(os.path.exists(path))                                    # not created yet
         self.assertEqual(self.brain.pending_action["tool"], "create_file")
@@ -237,7 +236,8 @@ class AuditAndUndoThroughTheBrainTests(BrainBase):
 
         self.assertEqual(self.brain.think("undo that"), "Done - I removed it.")
         self.assertFalse(os.path.exists(path))
-        tool_result = [m["content"] for m in self.srv.posts()[3].json["messages"] if m.get("role") == "tool"][0]
+        # the third request: the gate's question, then the undo's two rounds (Tier 62: no relay round)
+        tool_result = [m["content"] for m in self.srv.posts()[2].json["messages"] if m.get("role") == "tool"][0]
         self.assertIn("Undid 'Created file ideas.txt'", tool_result)
         self.assertEqual([r.tool for r in self.audit.recent()],
                          ["undo_last_action", "undo", "create_file", "create_file"])

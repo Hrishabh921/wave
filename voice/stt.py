@@ -46,6 +46,9 @@ try:
 except ImportError:
     HAS_FASTER_WHISPER = False
 
+# Tier 62: less speech than this left after Whisper's speech detector (VAD)
+# can't hold a word - the clip was noise.
+_MIN_SPEECH_S = 0.1
 
 
 class Transcript(str):
@@ -374,6 +377,7 @@ class SpeechReceiver:
         self.last_detected_language = None
         self.last_language_probability = None
         self.last_rejected_text = None
+        self.last_no_speech = False
         if not HAS_NUMPY:
             return None
         model = self._get_whisper_model()
@@ -408,6 +412,10 @@ class SpeechReceiver:
                 segments = list(segments)
             self.last_detected_language = getattr(_info, "language", None)
             self.last_language_probability = getattr(_info, "language_probability", None)
+            # Tier 62: Whisper's speech detector (vad_filter) found no speech
+            # at all in the clip - a click, a cough, a door: noise, not words.
+            after_vad = getattr(_info, "duration_after_vad", None)
+            self.last_no_speech = isinstance(after_vad, (int, float)) and after_vad < _MIN_SPEECH_S and not segments
             infos = [transcript_filter.SegmentInfo(
                 text=getattr(seg, "text", ""),
                 avg_logprob=float(getattr(seg, "avg_logprob", 0.0) or 0.0),
@@ -867,6 +875,13 @@ class SpeechReceiver:
                     probability=self.last_language_probability if used_whisper else None,
                 )
             if not text:
+                if used_whisper and getattr(self, "last_no_speech", False) and not wake_detected:
+                    # Tier 62: no speech in it at all, so nothing was said -
+                    # listen()'s None, not "" (which shows the owner "Didn't
+                    # catch that - try again?"; live, two such toasts came from
+                    # sounds with no speech in them).
+                    logger.info("No speech in that sound (the speech detector found none) - ignored")
+                    return None
                 logger.info("Heard audio but couldn't make out any words in it")
                 t = Transcript("", wake_detected=wake_detected, engine=engine)
                 t.confidence = confidence

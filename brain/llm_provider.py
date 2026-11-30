@@ -120,6 +120,7 @@ class ProviderConfig:
     needs_key: bool = True
     key_var: str = "LLM_API_KEY"
     problem: Optional[str] = None                # why it can't be used, in plain words
+    model_pinned: bool = False                   # Tier 62: a backup model the owner named (LLM_BACKUP_MODEL)
 
     @property
     def configured(self) -> bool:
@@ -294,6 +295,7 @@ def resolve_backup_provider(env: Optional[Mapping[str, str]] = None) -> Optional
     if not cfg.configured:
         logger.info(f"Backup LLM {want} not used: {cfg.problem}")
         return None
+    cfg.model_pinned = bool(_clean(env.get("LLM_BACKUP_MODEL")))
     # A stand-in must answer quickly or step aside: checked live, Gemini's
     # newest Flash answered "high demand" (503) for minutes, and the client's
     # usual retries with backoff turned one word into a 67 s wait.
@@ -484,6 +486,44 @@ _REJECT_WORDS = ("unsupported", "not supported", "unknown", "unrecognized", "inv
 _MAX_NEGOTIATIONS = 4
 _MAX_RETRY_WAIT = 5.0   # seconds; a longer Retry-After fails over to the next tier instead
 
+# Tier 62: Gemini 3 checks that every tool call made since the user's last
+# message carries the "thought signature" Gemini attached when it made the
+# call. A call another model made - Groq's, before its free minute ran out
+# and the turn moved to the Gemini backup - has none, so the whole request
+# came back HTTP 400 ("Function call is missing a thought_signature in
+# functionCall parts"): the backup never answered a tool turn and the user
+# heard "busy" instead. Wave keeps no signatures (its history mixes
+# providers); Google documents this placeholder for exactly that case -
+# history from another model - and the same request is accepted with it
+# (checked live on gemini-3.5-flash-lite, one call and two parallel calls).
+GEMINI_SKIP_SIGNATURE = "skip_thought_signature_validator"
+_GEMINI_HOST = "generativelanguage.googleapis.com"
+
+
+def _with_thought_signatures(messages):
+    """A copy of `messages` in which every assistant tool call carries a
+    thought signature, in Gemini's OpenAI-compatible place:
+    tool_call["extra_content"]["google"]["thought_signature"]. A call that
+    already has one keeps it. The caller's list and dicts are never changed
+    - the same list goes back to Groq next round, which doesn't know the
+    field."""
+    out = []
+    for msg in messages or []:
+        calls = msg.get("tool_calls") if isinstance(msg, dict) else None
+        if calls:
+            signed = []
+            for call in calls:
+                if isinstance(call, dict):
+                    extra = call.get("extra_content") if isinstance(call.get("extra_content"), dict) else {}
+                    google = extra.get("google") if isinstance(extra.get("google"), dict) else {}
+                    if not google.get("thought_signature"):
+                        google = dict(google, thought_signature=GEMINI_SKIP_SIGNATURE)
+                        call = dict(call, extra_content=dict(extra, google=google))
+                signed.append(call)
+            msg = dict(msg, tool_calls=signed)
+        out.append(msg)
+    return out
+
 
 class _Completions:
     def __init__(self, client: "OpenAICompatClient"):
@@ -549,8 +589,13 @@ class OpenAICompatClient:
                     for m, q in self._quirks.items()}
 
     # ---------------- request building ----------------
+    def _is_gemini(self) -> bool:
+        return self.cfg.name == "gemini" or self.cfg.host.lower().endswith(_GEMINI_HOST)
+
     def _build_payload(self, *, messages, model, tools, tool_choice, temperature, max_tokens, extra_body, extra) -> dict:
         q = self._quirk(model)
+        if self._is_gemini():
+            messages = _with_thought_signatures(messages)      # Tier 62
         payload: Dict[str, Any] = {"model": model, "messages": messages}
         if tools:
             payload["tools"] = tools
@@ -678,6 +723,14 @@ class OpenAICompatClient:
         either silently duplicating or silently dropping whatever was
         already yielded, and the caller is in a far better position to
         decide what to do with a partial answer than this layer is."""
+        try:
+            # Tier 62: an event stream is always UTF-8 (the SSE spec). Gemini
+            # sends "text/event-stream" with no charset, and requests then
+            # decodes text/* as Latin-1: "25°C" arrived as "25Â°C", and Hindi
+            # would have come out as gibberish.
+            resp.encoding = "utf-8"
+        except Exception:
+            pass
         try:
             with resp:
                 for raw_line in resp.iter_lines(decode_unicode=True):

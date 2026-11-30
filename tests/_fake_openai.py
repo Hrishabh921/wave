@@ -122,10 +122,15 @@ class FakeOpenAI:
                 raw = json.dumps(r.body).encode() if not isinstance(r.body, (bytes, str)) else \
                     (r.body if isinstance(r.body, bytes) else r.body.encode())
                 self.send_response(r.status)
-                self.send_header("Content-Type", "application/json")
+                # Tier 62: a Reply may name its own Content-Type (an event
+                # stream sent as "text/event-stream", the way Gemini does)
+                content_type = next((v for k, v in r.headers.items() if k.lower() == "content-type"),
+                                    "application/json")
+                self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(raw)))
                 for k, v in r.headers.items():
-                    self.send_header(k, v)
+                    if k.lower() != "content-type":
+                        self.send_header(k, v)
                 self.end_headers()
                 try:
                     self.wfile.write(raw)

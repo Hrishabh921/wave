@@ -33,7 +33,7 @@ from settings.config import config
 from database.db_manager import db
 from brain.skills_registry import skills, skill, BUILTIN_SOURCE
 from brain import tool_select
-from brain.model_router import FAST, fast_model_for, model_router
+from brain.model_router import FAST, fast_model_for, language_of, model_router
 from brain.rolling_summary import rolling_summary
 from brain import response_cache
 from brain import exact_answers
@@ -1093,7 +1093,21 @@ class WaveBrain:
             "tool": tool_name, "args": dict(args or {}), "source": source,
             "armed_at": time.time(), "expires_at": time.time() + config.CONFIRM_PENDING_TTL_S,
         }
-        return confirm_gate.GuardOutcome("confirm", confirm_gate.pending_message(tool_name, args or {}))
+        return confirm_gate.GuardOutcome(
+            "confirm", confirm_gate.pending_message(tool_name, args or {}, self._turn_language()))
+
+    def _turn_language(self) -> str:
+        """Tier 62: "en", "hinglish" or "hi" - the language this turn's
+        request was made in (brain/model_router.py's language_of), for the fixed
+        confirmation question; "en" outside a turn."""
+        tls = getattr(self, "_route_tls", None)
+        return (getattr(tls, "language", None) if tls is not None else None) or "en"
+
+    def _armed_now(self, before) -> bool:
+        """Tier 62: whether the tool call just dispatched armed a new
+        confirmation (self.pending_action was `before` until then)."""
+        now = getattr(self, "pending_action", None)
+        return now is not None and now is not before
 
     def _guard_keyword(self, tool_name: str, args: dict) -> str:
         """_guard() for the keyword/deterministic path specifically - that
@@ -1288,6 +1302,11 @@ class WaveBrain:
         if tls is not None:
             tls.tier = None
             tls.used_model = None
+            try:
+                tls.language = language_of(user_text)   # Tier 62
+            except Exception:
+                tls.language = None
+                logger.debug("couldn't tell the turn's language", exc_info=True)
         try:
             model_router.observe_user_turn(user_text)
             style_profile.observe_user_turn(user_text)    # Tier 41
@@ -1500,8 +1519,17 @@ class WaveBrain:
             return response
 
     def _backup_models(self, cfg, client) -> list:
-        """The backup's models, best first: the configured one, then for
-        Gemini the newest Flash-Lite its key lists (looked up once)."""
+        """The backup's models, in the order they're asked: for Gemini the
+        newest Flash-Lite its key lists (looked up once), then the
+        configured model - or that one first when the owner named it
+        (LLM_BACKUP_MODEL).
+
+        Tier 62: Lite went first. Checked live twice in a row, the newest
+        Flash answered "high demand" (503) and then nothing for 12 s, while
+        Flash-Lite answered in ~1-2 s each time - and a Flash that runs out
+        the clock leaves no time for a second model in the same turn, so
+        the owner waited 12 s for "busy". A Lite that fails fast still
+        hands over to Flash."""
         models = [cfg.model]
         if cfg.name == "gemini":
             lite = getattr(self, "_backup_lite", None)
@@ -1511,7 +1539,10 @@ class WaveBrain:
                 if ids:                                   # an unreadable list is asked again next time
                     self._backup_lite = lite
             if lite and lite not in models:
-                models.append(lite)
+                if getattr(cfg, "model_pinned", False):
+                    models.append(lite)
+                else:
+                    models.insert(0, lite)
         return models
 
     def _create_negotiated(self, kwargs: dict, reasoning_effort: str):
@@ -1897,9 +1928,15 @@ class WaveBrain:
                 for call in tool_calls:
                     if cancelled():
                         return None
+                    before = self.pending_action
                     result = self._dispatch_tool(call.function.name, call.function.arguments)
                     all_results.append(result)
                     messages.append({"role": "tool", "content": str(result) if result else "Done."})
+                    if self._armed_now(before):
+                        reply = str(result)     # Tier 62: the gate's own question - see think()
+                        break
+                if reply is not None:
+                    break
 
             if reply is None:
                 if governor.hit_limit:
@@ -2123,6 +2160,7 @@ class WaveBrain:
             governor = _ToolLoopGovernor()
             all_results = []
             final_text = None
+            asked = None       # Tier 62: the confirmation question a gated tool asked
 
             def cancelled() -> bool:
                 return cancel_event is not None and cancel_event.is_set()
@@ -2153,6 +2191,7 @@ class WaveBrain:
                 for call in choice_msg.tool_calls:
                     if cancelled():
                         raise _TurnCancelled()
+                    before = self.pending_action
                     _tool_t0 = time.perf_counter()
                     result = self._dispatch_tool(call.function.name, call.function.arguments)
                     trace.add_duration("tool_ms", time.perf_counter() - _tool_t0)
@@ -2160,10 +2199,23 @@ class WaveBrain:
                     all_results.append(result)
                     messages.append({"role": "tool", "tool_call_id": call.id,
                                      "content": str(result) if result else "Done."})
+                    if self._armed_now(before):
+                        asked = str(result)
+                        break
+                if asked is not None:
+                    # Tier 62: a gated tool is waiting for the user's yes/no.
+                    # Its own fixed question IS the reply, like the planner's
+                    # and the keyword path's - the model used to be asked to
+                    # pass it on, and once answered just "yes" (the user never
+                    # saw the question). No further tool runs ahead of the
+                    # answer either, and no more model calls are spent.
+                    break
 
             if final_text is not None and not final_text.strip() and not all_results:
                 final_text = self._retry_empty_answer(messages, governor) or None   # Tier 34
-            if final_text is not None and final_text.strip():
+            if asked is not None:
+                reply = asked
+            elif final_text is not None and final_text.strip():
                 reply = final_text
                 if not all_results:
                     self._remember_answer(user_text, reply)   # Tier 40
@@ -2185,7 +2237,7 @@ class WaveBrain:
             db.save_message("assistant", reply)
             trace.annotate(route="tool_loop", rounds=governor.step, model=self._answered_by(),
                            provider=self.provider.name if self.provider else None)
-            trace.end_turn(outcome="ok")
+            trace.end_turn(outcome="blocked" if asked is not None else "ok")
             return reply
 
         except _TurnCancelled:
@@ -2419,6 +2471,7 @@ class WaveBrain:
             # breaking this generator's own "at least one chunk, always"
             # contract. See the final_text-is-empty check below.
             streamed_anything = False
+            asked = None       # Tier 62: see think()
 
             while governor.can_continue():
                 if cancelled():
@@ -2490,6 +2543,7 @@ class WaveBrain:
                     for call in tool_calls_payload:
                         if cancelled():
                             raise _TurnCancelled()
+                        before = self.pending_action
                         _tool_t0 = time.perf_counter()
                         result = self._dispatch_tool(call["function"]["name"], call["function"]["arguments"])
                         trace.add_duration("tool_ms", time.perf_counter() - _tool_t0)
@@ -2497,13 +2551,21 @@ class WaveBrain:
                         all_results.append(result)
                         messages.append({"role": "tool", "tool_call_id": call["id"],
                                          "content": str(result) if result else "Done."})
+                        if self._armed_now(before):
+                            asked = str(result)
+                            break
+                    if asked is not None:
+                        break          # Tier 62: the gate's own question is the reply - see think()
                     continue
 
                 final_text = "".join(content_parts)
                 break
 
             to_yield = None
-            if final_text:
+            if asked is not None:
+                reply = asked
+                to_yield = ("\n\n" + reply) if streamed_parts else reply
+            elif final_text:
                 reply = final_text
                 if not all_results:
                     self._remember_answer(user_text, reply)   # Tier 40
@@ -2534,7 +2596,7 @@ class WaveBrain:
             db.save_message("assistant", reply)
             trace.annotate(route="tool_loop", rounds=governor.step, model=self._answered_by(),
                            provider=self.provider.name if self.provider else None)
-            trace.end_turn(outcome="ok")
+            trace.end_turn(outcome="blocked" if asked is not None else "ok")
             finished = True
             if to_yield:
                 yield to_yield

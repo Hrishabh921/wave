@@ -194,7 +194,10 @@ class AiPathGateTests(ConfirmGateBase):
             Reply(200, completion("Want me to go ahead and close notepad?")),
         ]
         reply = self.brain.think("close notepad")
-        self.assertEqual(reply, "Want me to go ahead and close notepad?")
+        # Tier 62: the gate's own fixed question is the reply - the model
+        # isn't asked to pass it on any more (live, it once answered "yes").
+        self.assertEqual(reply, confirm_gate.pending_message("close_app", {"app_name": "notepad"}))
+        self.assertEqual(len(self.srv.posts()), 1)
         self.assertIsNotNone(self.brain.pending_action)
         self.assertEqual(self.brain.pending_action["tool"], "close_app")
         self.assertEqual(self.brain.pending_action["args"], {"app_name": "notepad"})

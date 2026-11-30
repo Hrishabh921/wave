@@ -162,32 +162,35 @@ class FailoverTests(unittest.TestCase):
             b._llm_create(model=b.model, messages=[])
         self.assertGreater(b._model_cooldown["backup:gemini:gemini-3.8-flash"], time.monotonic() + 50)
 
-    def test_flash_lite_stands_behind_an_overloaded_flash(self):
-        # seen live: gemini-3.8-flash said "high demand" while gemini-3.1-flash-lite answered in ~1 s
-        b = _brain(_limited(), {"gemini-3.8-flash": [_Status(503, "high demand")],
-                                "gemini-3.1-flash-lite": ["lite answer", "lite again"]})
+    def test_flash_stands_behind_an_overloaded_flash_lite(self):
+        # seen live: gemini-3.8-flash said "high demand" while gemini-3.1-flash-lite answered in ~1 s -
+        # so Lite goes first (Tier 62), and a Lite that fails fast still hands over to Flash
+        b = _brain(_limited(), {"gemini-3.8-flash": ["flash answer", "flash again"],
+                                "gemini-3.1-flash-lite": [_Status(503, "high demand")]})
         b.backup_client.ids += ["models/gemini-3.1-flash-lite", "models/gemini-2.5-flash-lite"]
-        self.assertEqual(b._llm_create(model=b.model, messages=[]), "lite answer")
+        self.assertEqual(b._llm_create(model=b.model, messages=[]), "flash answer")
         b.client.script.update(_limited())
         for m in ("openai/gpt-oss-120b", "openai/gpt-oss-20b"):
             b._model_cooldown.pop(m, None)
-        self.assertEqual(b._llm_create(model=b.model, messages=[]), "lite again")
+        self.assertEqual(b._llm_create(model=b.model, messages=[]), "flash again")
         self.assertEqual([c["model"] for c in b.backup_client.calls],
-                         ["gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite"])   # Flash rests
+                         ["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.8-flash"])   # Lite rests
 
     def test_after_a_slow_failure_no_second_model_in_the_same_turn(self):
         clock = [1000.0]
-        b = _brain(_limited(), {"gemini-3.8-flash": [], "gemini-3.1-flash-lite": ["too late"]})
+        b = _brain(_limited(), {"gemini-3.8-flash": ["too late"], "gemini-3.1-flash-lite": []})
         b.backup_client.ids += ["models/gemini-3.1-flash-lite"]
+        asked = []
 
         def slow_timeout(**kw):
+            asked.append(kw["model"])
             clock[0] += 12.0
             raise _Status(504, "deadline exceeded")
         b.backup_client.chat.completions.create = slow_timeout
         with mock.patch.object(gc.time, "monotonic", lambda: clock[0]), mock.patch.object(gc.time, "sleep"), \
                 self.assertRaises(_RateLimited):
             b._llm_create(model=b.model, messages=[])
-        self.assertEqual(b.backup_client.script["gemini-3.1-flash-lite"], ["too late"])   # never asked
+        self.assertEqual(asked, ["gemini-3.1-flash-lite"])                 # Flash never asked after the wait
 
     def test_a_backup_answers_fast_or_steps_aside(self):
         cfg = lp.resolve_backup_provider({"GEMINI_API_KEY": "k", "LLM_TIMEOUT": "120", "LLM_MAX_RETRIES": "4"})
