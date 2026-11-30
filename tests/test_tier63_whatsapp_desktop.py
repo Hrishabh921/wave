@@ -50,13 +50,14 @@ class FakeWhatsApp:
     def __init__(self, chats=(), open_chat=None, loading_reads=0, window=True, drafts=None,
                  refuse_front=False, label="Type a message to {}", search_hits=None,
                  drop_last_typed=False, keeps_text=False, leave_front_after_typing=False,
-                 unreadable=False):
+                 unreadable=False, search_ignores_typing=False):
         self.chats, self.open_chat = list(chats), open_chat
         self.loading_reads, self.window = loading_reads, window
         self.boxes = dict(drafts or {})
         self.refuse_front, self.label, self.search_hits = refuse_front, label, search_hits or {}
         self.drop_last_typed, self.keeps_text = drop_last_typed, keeps_text
         self.leave_front_after_typing, self.unreadable = leave_front_after_typing, unreadable
+        self.search_ignores_typing = search_ignores_typing
         self.reads = 0
         self.first_key_at_read = None
         self.foreground = False
@@ -94,6 +95,8 @@ class FakeWhatsApp:
     def text_of(self, element):
         if self.unreadable:
             return None
+        if element == SEARCH:
+            return self.search_text
         return (self.boxes.get(self.open_chat, "") or "") + "\n"   # an empty box reads "\n"
 
     # -- what the keyboard does to it --
@@ -112,6 +115,8 @@ class FakeWhatsApp:
             self.typed_elsewhere.append(text)
             return
         if self.focused == SEARCH:
+            if self.search_ignores_typing:        # the keys went to the frame around the page
+                return
             self.search_text = text if self.selected_all else self.search_text + text
             self.selected_all = False
         elif self.focused == COMPOSE:
@@ -221,6 +226,17 @@ class SendFlowTests(unittest.TestCase):
         self.assertEqual(app.keys.events, [("hotkey", "ctrl", "a"), ("type", "test friend"), ("press", "down"),
                                            ("press", "enter"), ("type", "running late"), ("press", "enter")])
         self.assertIn("Test Friend", reply)
+
+    def test_a_name_that_never_reached_the_search_box_stops_before_enter(self):
+        """Seen live: the focus was in WhatsApp's page but Windows' keyboard
+        focus on the frame around it - the typed name went nowhere."""
+        app = FakeWhatsApp(chats=["Test Friend"], search_ignores_typing=True)
+        reply, _ = send(app, "Test Friend", "running late")
+        self.assertIsInstance(reply, NotDone)
+        self.assertIn("chat search", reply)
+        self.assertNotIn(("press", "down"), app.keys.events)
+        self.assertNotIn(("press", "enter"), app.keys.events)
+        self.assertEqual(app.sent, [])
 
     def test_an_open_chat_with_that_name_is_not_searched_again(self):
         app = FakeWhatsApp(chats=["Test Friend"], open_chat="Test Friend")

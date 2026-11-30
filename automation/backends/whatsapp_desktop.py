@@ -213,6 +213,9 @@ def send_message(ui: WhatsAppUI, keys: Keys, contact_name: str, message: str, *,
         keys.hotkey("ctrl", "a")          # replaces whatever the search box held
         keys.type_text(contact)
         sleep(SEARCH_SETTLE_S)
+        typed_name = ui.text_of(snap.search)
+        if typed_name is not None and not same_text(typed_name, contact):
+            return NotDone(NO_SEARCH)     # the name never reached the search box
         if not ui.is_foreground():
             return NotDone(NOT_IN_FRONT)
         keys.press("down")                # the first result...
@@ -279,7 +282,8 @@ _TreeScope_Descendants = 4
 
 class DesktopWhatsApp:
     """The running WhatsApp Desktop, read through Windows UI Automation. It
-    reads and focuses; it never types (send_message's `keys` does that)."""
+    reads, and focuses a box with a click; it never types (send_message's
+    `keys` does that)."""
 
     def __init__(self, uia: Any, uia_mod: Any, win32gui: Any, win32process: Any, win32con: Any, psutil: Any):
         self._uia, self._m = uia, uia_mod
@@ -298,6 +302,10 @@ class DesktopWhatsApp:
             import win32con  # noqa: PLC0415
             import win32gui  # noqa: PLC0415
             import win32process  # noqa: PLC0415
+            # pyautogui makes the process DPI-aware when imported (Wave imports
+            # it at start anyway): UI Automation's rectangles and the clicks
+            # then use the same, physical, screen coordinates.
+            import pyautogui  # noqa: F401,PLC0415
             try:
                 comtypes.CoInitialize()       # this thread may not have COM yet
             except Exception:
@@ -404,12 +412,36 @@ class DesktopWhatsApp:
             logger.debug("WhatsApp page not readable yet: %s", e)
             return Snapshot(True)
 
-    def focus(self, element: Any) -> bool:
+    def _is_whatsapp_at(self, x: int, y: int) -> bool:
+        """Is the window under (x, y) WhatsApp's own - its frame or its page?"""
         try:
-            element.SetFocus()
-        except Exception as e:
-            logger.debug("SetFocus failed: %s", e)
+            app = self.app_window()
+            hwnd = self._gui.WindowFromPoint((x, y))
+            if app is None or not hwnd:
+                return False
+            _, pid = self._proc.GetWindowThreadProcessId(hwnd)
+            return pid in self._process_ids(app)
+        except Exception:
             return False
+
+    def focus(self, element: Any) -> bool:
+        """Puts the keyboard focus in `element` with a click on its middle, as a
+        person would. UI Automation's own SetFocus moved the focus inside
+        WhatsApp's page but left Windows' keyboard focus on the WinUI frame
+        around it, so typed keys never reached the box (seen live). The click
+        happens only where WhatsApp itself is the window under the pointer."""
+        try:
+            r = element.CurrentBoundingRectangle
+            x, y = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+            if r.right <= r.left or r.bottom <= r.top:
+                return False
+        except Exception as e:
+            logger.debug("No place to click: %s", e)
+            return False
+        if not self.is_foreground() or not self._is_whatsapp_at(x, y):
+            return False
+        import pyautogui  # noqa: PLC0415
+        pyautogui.click(x, y)
         end = time.monotonic() + FOCUS_TIMEOUT_S
         while True:
             try:
