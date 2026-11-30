@@ -98,12 +98,11 @@ def instrumented(rec: Recorder, which_map=None, procs=None, press_raises=False):
         yield
 
 
-def run_all(controller, patch_focus, data_dir, whatsapp_flows=True):
+def run_all(controller, data_dir):
     """controller: the AppController class under test.
-    patch_focus(seq): context manager making the WhatsApp focus check return values from `seq`.
-    data_dir: the folder that class will treat as its project root (for the screenshot scenarios)."""
-    import vision.screen_capture as sc
-    import vision.ocr_engine as oe
+    data_dir: the folder that class will treat as its project root (for the screenshot scenarios).
+    WhatsApp isn't here since Tier 63 changed how a message is sent on purpose (it reads the
+    window through UI Automation now): tests/test_tier63_whatsapp_desktop.py covers it."""
     results = {}
 
     def scenario(name, fn, **inst):
@@ -136,20 +135,6 @@ def run_all(controller, patch_focus, data_dir, whatsapp_flows=True):
     scenario("write_in_notepad", lambda: c.write_in_notepad("hello world"))
     scenario("system setting display", lambda: c.open_system_setting("Display"))
     scenario("system setting unknown", lambda: c.open_system_setting("bios"))
-
-    if whatsapp_flows:
-        def wa(seq, shot, text, name):
-            def go():
-                with patch_focus(seq), \
-                        mock.patch.object(sc.VisionCapture, "take_screenshot", staticmethod(lambda: shot)), \
-                        mock.patch.object(oe.ocr, "extract_text", lambda p: text):
-                    return c.send_whatsapp_message("Riya", "hello there")
-            scenario(name, go)
-        wa([True], "shot.png", "chat with Riya open", "whatsapp confirmed")
-        wa([True], "shot.png", "some other chat", "whatsapp wrong chat")
-        wa([True], "", "", "whatsapp cannot verify")
-        wa([False] * 20, "", "", "whatsapp not installed -> web fallback")
-        wa([False, False, True], "shot.png", "Riya", "whatsapp launches then focuses")
 
     # screenshots (real files, real _enforce_retention) in an isolated folder
     shots = os.path.join(data_dir, "screenshots")

@@ -5,7 +5,6 @@
 2. The Linux/macOS reference backends are checked with a fake Shell: the exact commands they would
    run. They have NOT been executed on a real Linux/macOS desktop.
 """
-import contextlib
 import json
 import os
 import unittest
@@ -17,7 +16,7 @@ import _ac_scenarios as sc
 from automation import audit as audit_mod
 from automation import backends
 from automation.audit import Audit, MemoryStore
-from automation.backends.base import NotSupported, PlatformBackend, Shell, UnsupportedBackend
+from automation.backends.base import NotDone, NotSupported, PlatformBackend, Shell, UnsupportedBackend
 from automation.backends.linux import LinuxBackend
 from automation.backends.macos import MacBackend
 from automation.backends.windows import WindowsBackend
@@ -63,13 +62,7 @@ class WindowsGoldenTests(unittest.TestCase):
 
     def test_every_scenario_matches_the_original_call_for_call(self):
         from automation.app_control import AppController
-
-        @contextlib.contextmanager
-        def focus(seq):
-            it = iter(seq)
-            with mock.patch.object(WindowsBackend, "_focus_whatsapp_window", lambda self: next(it, False)):
-                yield
-        got = sc.normalise(sc.run_all(AppController, focus, self.tmp), [self.tmp])
+        got = sc.normalise(sc.run_all(AppController, self.tmp), [self.tmp])
         with open(GOLDEN, encoding="utf-8") as fh:
             golden = json.load(fh)
         self.assertEqual(sorted(got), sorted(golden))
@@ -133,11 +126,16 @@ class WindowsGoldenTests(unittest.TestCase):
 
     def test_whatsapp_message_text_is_not_stored_in_the_audit_log(self):
         from automation.app_control import AppController
-        with sc.instrumented(sc.Recorder()), mock.patch.object(WindowsBackend, "_focus_whatsapp_window", lambda s: False):
-            AppController.send_whatsapp_message("Riya", "my secret plan")
+        from test_tier63_whatsapp_desktop import FakeWhatsApp
+        app = FakeWhatsApp(chats=["Riya"])
+        with sc.instrumented(sc.Recorder()), mock.patch.object(WindowsBackend, "_whatsapp_desktop", lambda s: app),                 mock.patch.object(WindowsBackend, "_whatsapp_keys", lambda s: app.keys):
+            reply = AppController.send_whatsapp_message("Riya", "my secret plan")
+        self.assertEqual(app.sent, [("Riya", "my secret plan")])
         row = self.audit.recent(1)[0]
-        self.assertEqual(row.args["contact_name"], "Riya")
+        self.assertEqual((row.args["contact_name"], row.status), ("Riya", "ok"))
         self.assertNotIn("secret", json.dumps(row.args))
+        self.assertNotIn("secret", row.result)
+        self.assertNotIn("secret", reply)
 
     def test_windows_extras_added_for_the_files_page(self):
         b = WindowsBackend()
@@ -280,9 +278,11 @@ class LinuxBackendTests(unittest.TestCase):
 
     def test_whatsapp_falls_back_to_web_and_says_so(self):
         with mock.patch("webbrowser.open") as opened:
-            msg = LinuxBackend(FakeShell()).send_whatsapp_message("Riya", "hi")
+            msg = LinuxBackend(FakeShell()).send_whatsapp_message("Riya", "hi there")
         opened.assert_called_once_with("https://web.whatsapp.com")
-        self.assertIn("send 'hi' to Riya yourself", msg)
+        self.assertIn("send the message to Riya yourself", msg)
+        self.assertNotIn("hi there", msg)       # the reply is stored; what it said never is
+        self.assertIsInstance(msg, NotDone)     # so the Activity list doesn't call it sent
 
     def test_settings_pages_tier5_expansion(self):
         """Every key _GNOME_PANELS actually has, verified straight from the

@@ -39,6 +39,13 @@ class NotSupported(Exception):
     """This backend can't do that on this OS (yet)."""
 
 
+class NotDone(str):
+    """Tier 63: a reply saying the action was NOT carried out ("...so I didn't
+    send anything"). It is still the sentence Wave says, but AppController
+    records it as failed - otherwise the Activity list guessed "ok" from the
+    wording and showed a WhatsApp message that never went as sent."""
+
+
 # Tier 44: how each radio is named to the user.
 RADIO_LABELS = {"wifi": "Wi-Fi", "bluetooth": "Bluetooth"}
 

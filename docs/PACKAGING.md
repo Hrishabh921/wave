@@ -103,6 +103,10 @@ on the **build machine** so that cache gets populated before you freeze, or trig
 manually (`from pycaw.pycaw import AudioUtilities; AudioUtilities.GetSpeakers()`) right before
 building. `wave.spec` already does `collect_submodules("comtypes")`, which bundles whatever's
 *already generated* - it can't invent interfaces that don't exist yet.
+Sending a WhatsApp message (Tier 63) reads WhatsApp Desktop through UI Automation, which is
+another such wrapper (`comtypes.gen.UIAutomationClient`): populate it the same way with
+`import comtypes.client; comtypes.client.GetModule("UIAutomationCore.dll")`. Without it, Wave
+says it can't read WhatsApp's window and sends nothing.
 
 **"No module named 'X'" at runtime, but `pip list` shows it installed.**
 You built in a different environment than the one you installed into (a global Python vs. the

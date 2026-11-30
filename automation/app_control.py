@@ -10,7 +10,7 @@ import webbrowser
 from automation import audit as audit_mod
 from automation import undo as undo_mod
 from automation.backends import get_backend
-from automation.backends.base import NATIVE_SHUTDOWN_CANCELLED_MSG, NotSupported
+from automation.backends.base import NATIVE_SHUTDOWN_CANCELLED_MSG, NotDone, NotSupported
 from automation.proactive import proactive_engine
 from settings.config import config
 from vision.screen_capture import _capture_age_key, _enforce_retention
@@ -1082,7 +1082,10 @@ class AppController:
         with _audit().action("send_whatsapp_message",
                              {"contact_name": contact_name, "message": f"({len(message or '')} characters)"}) as act:
             try:
-                return act.done(cls._backend().send_whatsapp_message(contact_name, message))
+                result = cls._backend().send_whatsapp_message(contact_name, message)
+                if isinstance(result, NotDone):   # "...so I didn't send anything" - not a sent message
+                    return act.fail(result)
+                return act.done(result)
             except NotSupported as e:
                 return act.fail(str(e))
 

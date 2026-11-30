@@ -43,7 +43,8 @@ try:
 except ImportError:
     HAS_PYCAW = False
 
-from automation.backends.base import NATIVE_SHUTDOWN_CANCELLED_MSG, RADIO_LABELS, NotSupported, PlatformBackend
+from automation.backends import whatsapp_desktop
+from automation.backends.base import NATIVE_SHUTDOWN_CANCELLED_MSG, RADIO_LABELS, NotDone, NotSupported, PlatformBackend
 
 # Tier 44: Windows.Devices.Radios (through winsdk, as SARA does) - the same
 # switch as the Wi-Fi / Bluetooth buttons in Quick Settings, no admin rights.
@@ -94,8 +95,6 @@ def _radio_call(kind: str, want=None) -> dict:
     finally:
         pool.shutdown(wait=False)
     return result
-from vision.screen_capture import VisionCapture
-from vision.ocr_engine import ocr
 
 logger = logging.getLogger("AppControl")
 
@@ -123,6 +122,17 @@ def _is_whatsapp_desktop_installed() -> bool:
         if os.path.isfile(candidate):
             return True
     if HAS_WINREG:
+        # Tier 63: the current WhatsApp Desktop is a Store app - no folder
+        # under %LOCALAPPDATA% and no Uninstall entry, so this said "not
+        # installed" on a PC running it - but it registers the whatsapp:
+        # link that `start whatsapp:` opens it with.
+        for hive, path in ((winreg.HKEY_CURRENT_USER, r"Software\Classes\whatsapp"),
+                           (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Classes\whatsapp")):
+            try:
+                with winreg.OpenKey(hive, path):
+                    return True
+            except OSError:
+                continue
         uninstall_roots = [
             (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
             (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
@@ -505,7 +515,7 @@ class WindowsBackend(PlatformBackend):
         import psutil
         return sorted(s.name() for s in psutil.win_service_iter())
 
-    # ---- window lookup, shared by WhatsApp focus and per-window management ----
+    # ---- window lookup, shared by per-window management ----
     def _find_window(self, name_substring: str):
         """hwnd of the first VISIBLE window whose title contains
         name_substring (case-insensitive), or None if pywin32 isn't
@@ -524,26 +534,18 @@ class WindowsBackend(PlatformBackend):
         win32gui.EnumWindows(_enum_handler, None)
         return found[0] if found else None
 
-    # ---- WhatsApp Desktop ----
-    def _focus_whatsapp_window(self) -> bool:
-        """Finds an already-running WhatsApp Desktop window and brings it to
-        the foreground. Returns False (not an error) if pywin32 isn't
-        available or no window was found yet - the caller falls back to
-        just launching it in that case."""
-        try:
-            hwnd = self._find_window("whatsapp")
-            if hwnd is None:
-                return False
-            if win32gui.IsIconic(hwnd):  # minimized
-                win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-            win32gui.SetForegroundWindow(hwnd)
-            return True
-        except Exception as e:
-            logger.warning(f"Could not focus WhatsApp window: {e}")
-            return False
+    # ---- WhatsApp Desktop (Tier 63) ----
+    def _whatsapp_desktop(self):
+        """The running WhatsApp Desktop as UI Automation sees it (None where
+        that can't be used). Found by its process, not by a window title - a
+        browser tab or a folder can be titled "WhatsApp" too. Tests swap in a
+        fake here, so no test ever reads or types into the real app."""
+        return whatsapp_desktop.DesktopWhatsApp.connect()
+
+    def _whatsapp_keys(self):
+        return whatsapp_desktop.DesktopKeys()
 
     # ---- per-window management (Tier 8) ----
-    # Built on the same _find_window() lookup WhatsApp focus already uses.
     # snap_window sends the OS's own Win+Arrow shortcuts rather than
     # computing pixel geometry by hand - Windows already handles per-
     # monitor resolution/DPI correctly for its own native snap, which hand-
@@ -702,71 +704,40 @@ class WindowsBackend(PlatformBackend):
             return ""
 
     def send_whatsapp_message(self, contact_name: str, message: str) -> str:
-        # Focuses the WhatsApp window explicitly, and verifies (via OCR on a screenshot) that the
-        # right chat actually opened before typing or sending anything - never a blind "Sent".
+        # Tier 63: WhatsApp Desktop is read through UI Automation - Wave waits
+        # until it has loaded, opens the chat, and types only after reading
+        # back that the open chat is the one asked for (whatsapp_desktop.py).
+        # Every reply that isn't a send is a NotDone, so the Activity list
+        # never shows an unsent message as sent.
         import webbrowser
+        ui = self._whatsapp_desktop()
+        if ui is None:
+            return NotDone("I can't read WhatsApp's window on this PC (Windows UI Automation isn't "
+                           "available), so I can't make sure the right chat is open - I didn't send anything.")
         try:
-            focused = self._focus_whatsapp_window()
-            if not focused:
+            if not ui.snapshot().window:
+                if not _is_whatsapp_desktop_installed():
+                    # The desktop app isn't there: WhatsApp Web, with no typing into it.
+                    try:
+                        webbrowser.open("https://web.whatsapp.com")
+                    except Exception as e:
+                        logger.error(f"WhatsApp Web fallback failed: {e}")
+                        return NotDone("WhatsApp Desktop isn't installed, and I couldn't open WhatsApp Web either.")
+                    return NotDone("WhatsApp Desktop isn't installed on this PC, so I opened WhatsApp Web "
+                                   f"instead - you'll need to send the message to {contact_name} yourself "
+                                   "from there once it's loaded.")
                 os.system("start whatsapp:")
-                # Poll instead of one blind sleep, so this adapts to how fast or slow WhatsApp starts.
-                for _ in range(15):  # up to ~15s
+                for _ in range(15):  # up to ~15 s for its window; loading is waited for after
                     time.sleep(1)
-                    if self._focus_whatsapp_window():
-                        focused = True
+                    if ui.snapshot().window:
                         break
-
-            if not focused:
-                # If the desktop app isn't installed, fall back to WhatsApp Web instead of dead-ending.
-                # It does NOT try to blindly automate the web UI (no OCR/pyautogui there yet).
-                if _is_whatsapp_desktop_installed():
-                    return ("WhatsApp Desktop looks installed but didn't come to the "
-                            "foreground in time, so I didn't risk typing into the wrong "
-                            "window. Try again, or open it yourself first.")
-                try:
-                    webbrowser.open("https://web.whatsapp.com")
-                    return ("WhatsApp Desktop isn't installed on this PC, so I opened "
-                            f"WhatsApp Web instead - you'll need to send '{message}' to "
-                            f"{contact_name} yourself from there once it's scanned/loaded.")
-                except Exception as e:
-                    logger.error(f"WhatsApp Web fallback failed: {e}")
-                    return "WhatsApp Desktop isn't installed, and I couldn't open WhatsApp Web either."
-
-            time.sleep(0.6)  # let the focus/restore animation settle
-            pyautogui.hotkey('ctrl', 'f')
-            time.sleep(1.2)
-            pyautogui.write(contact_name, interval=0.05)
-            time.sleep(1.5)
-            # Down-then-Enter to select the first filtered result is more reliable than a blind Enter.
-            pyautogui.press('down')
-            time.sleep(0.3)
-            pyautogui.press('enter')
-            time.sleep(1)
-
-            # The honesty check: look at what's on screen before claiming the chat opened.
-            screenshot_path = VisionCapture.take_screenshot()
-            chat_confirmed = None  # None = couldn't check either way
-            if screenshot_path:
-                screen_text = ocr.extract_text(screenshot_path) or ""
-                if screen_text and not screen_text.lower().startswith("error"):
-                    chat_confirmed = contact_name.lower() in screen_text.lower()
-
-            if chat_confirmed is False:
-                return (f"I searched for '{contact_name}' but couldn't confirm their chat "
-                        f"actually opened, so I didn't send anything - didn't want to risk "
-                        f"messaging the wrong person. Try again, or open the chat yourself first.")
-
-            pyautogui.write(message, interval=0.05)
-            time.sleep(0.5)
-            pyautogui.press('enter')
-
-            if chat_confirmed is True:
-                return f"Sent '{message}' to {contact_name} on WhatsApp."
-            return (f"Typed and sent '{message}' towards {contact_name}'s chat on WhatsApp, "
-                    f"but I couldn't visually confirm it landed in the right place - worth a quick check.")
+                else:
+                    return NotDone("WhatsApp didn't open in time, so I didn't send anything. "
+                                   "Open it yourself, then ask me again.")
+            return whatsapp_desktop.send_message(ui, self._whatsapp_keys(), contact_name, message)
         except Exception as e:
             logger.error(f"send_whatsapp_message error: {e}")
-            return "Failed to send WhatsApp message."
+            return NotDone("Failed to send the WhatsApp message.")
 
     # ---- files & folders ----
     def open_path(self, path: str) -> None:

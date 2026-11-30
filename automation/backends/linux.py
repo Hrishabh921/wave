@@ -12,7 +12,7 @@ import shutil
 import webbrowser
 from typing import Optional
 
-from automation.backends.base import NATIVE_SHUTDOWN_CANCELLED_MSG, RADIO_LABELS, NotSupported, PlatformBackend, Shell
+from automation.backends.base import NATIVE_SHUTDOWN_CANCELLED_MSG, RADIO_LABELS, NotDone, NotSupported, PlatformBackend, Shell
 
 logger = logging.getLogger("AppControl")
 
@@ -162,8 +162,8 @@ class LinuxBackend(PlatformBackend):
 
     def send_whatsapp_message(self, contact_name: str, message: str) -> str:
         webbrowser.open("https://web.whatsapp.com")
-        return (f"WhatsApp automation isn't supported on Linux yet, so I opened WhatsApp Web - "
-                f"you'll need to send '{message}' to {contact_name} yourself.")
+        return NotDone(f"WhatsApp automation isn't supported on Linux yet, so I opened WhatsApp Web - "
+                       f"you'll need to send the message to {contact_name} yourself.")
 
     # ---- OS services (Tier 8) ----
     # systemd units, via systemctl - same "check the tool exists, NotSupported

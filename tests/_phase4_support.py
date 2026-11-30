@@ -240,6 +240,20 @@ except BaseException:
     pass
 
 
+# Tier 63: nor the owner's WhatsApp. Sending a message reads the running
+# WhatsApp Desktop through UI Automation and types with SendInput, past
+# pyautogui. Here there is no WhatsApp to read (the backend then says so and
+# sends nothing) and typed text is only recorded; the WhatsApp tests bring
+# their own fake window.
+try:
+    from automation.backends import whatsapp_desktop as _whatsapp_desktop
+    _whatsapp_desktop.DesktopWhatsApp.connect = classmethod(lambda cls: None)  # type: ignore[method-assign]
+    _whatsapp_desktop.type_unicode = (  # type: ignore[assignment]
+        lambda text, *a, **k: PYAUTOGUI_CALLS.append(("type_unicode", (text,), k)))
+except BaseException:
+    pass
+
+
 # Nor does a test run make the other real requests it used to (found by
 # tracing every DNS lookup a full run made, and the test making it):
 # - importing pywhatkit (installed on the owner's PC) fetched google.com:

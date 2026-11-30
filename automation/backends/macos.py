@@ -11,7 +11,7 @@ import os
 import webbrowser
 from typing import Optional
 
-from automation.backends.base import RADIO_LABELS, NotSupported, PlatformBackend, Shell
+from automation.backends.base import RADIO_LABELS, NotDone, NotSupported, PlatformBackend, Shell
 
 logger = logging.getLogger("AppControl")
 
@@ -114,8 +114,8 @@ class MacBackend(PlatformBackend):
 
     def send_whatsapp_message(self, contact_name: str, message: str) -> str:
         webbrowser.open("https://web.whatsapp.com")
-        return (f"WhatsApp automation isn't supported on macOS yet, so I opened WhatsApp Web - "
-                f"you'll need to send '{message}' to {contact_name} yourself.")
+        return NotDone(f"WhatsApp automation isn't supported on macOS yet, so I opened WhatsApp Web - "
+                       f"you'll need to send the message to {contact_name} yourself.")
 
     def list_services(self) -> list:
         rc, out = self.sh.run(["launchctl", "list"])
