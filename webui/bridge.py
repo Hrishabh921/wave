@@ -66,6 +66,7 @@ from voice.tts import tts_engine
 from voice.speaker_id import speaker_verifier
 from avatar import rig as avatar_rig
 from avatar import live as avatar_live
+from avatar.registry import set_active_controller
 from avatar.state import AvatarStateMachine
 
 logger = logging.getLogger("WebUI")
@@ -102,6 +103,23 @@ def _safe(fn):
     return wrapper
 
 
+class _WebAvatarController:
+    """Tier 66: avatar/control.py's AvatarController for Wave web - what
+    brain/handlers/avatar.py's show_ui/hide_ui skills ("dashboard dikhao",
+    "UI chhupao") use while the floating avatar is open. pywebview's
+    window.show()/hide() marshal onto its UI thread themselves, so a skill
+    can call this from the reply worker's thread."""
+
+    def __init__(self, bridge):
+        self._bridge = bridge
+
+    def show_ui(self) -> str:
+        return self._bridge._show_dashboard()
+
+    def hide_ui(self) -> str:
+        return self._bridge._hide_dashboard()
+
+
 class WaveWebBridge(ParityMixin):
     """See this module's docstring. The methods that give the web UI full
     parity with the PyQt6 desktop UI (files, music, system monitor, the
@@ -117,6 +135,8 @@ class WaveWebBridge(ParityMixin):
         self.brain = brain or WaveBrain()
         self._parity_init()
         self._window = None
+        self._companion = None            # Tier 66: the floating avatar window, if open
+        self._open_companion = None       # set by webui/app.py: opens it later (a first avatar build)
         self._reply_worker = None
         self._mic_worker = None
         # Tier 25b: one state machine for the whole bridge (not per-worker) -
@@ -209,16 +229,102 @@ class WaveWebBridge(ParityMixin):
             if getattr(tts_engine, "on_playback_start", None) == self._on_tts_audio_start:
                 tts_engine.on_playback_start = None
 
+    # Tier 66: what the floating avatar window (static/companion.html) listens to.
+    COMPANION_EVENTS = frozenset({"avatar_state", "avatar_speech", "tts_finished", "reply_speech_finished",
+                                  "avatar_live_progress", "avatar_live_done", "voice_mode", "avatar_rebuilt"})
+
     def _push(self, event, payload=None):
         """Fire-and-forget a browser-side event. Never raises - a push
-        racing the window closing is routine, not a bug to surface."""
+        racing the window closing is routine, not a bug to surface. The
+        avatar's events go to the floating avatar window too (Tier 66)."""
+        script = f"window.Wave && window.Wave.dispatch({json.dumps(event)}, {json.dumps(payload)})"
+        targets = [self._window]
+        if event in self.COMPANION_EVENTS:
+            targets.append(self._companion)
+        for win in targets:
+            if win is None:
+                continue
+            try:
+                win.evaluate_js(script)
+            except Exception:
+                logger.debug(f"push({event}) failed - window likely closing", exc_info=True)
+
+    # ---- Tier 66: the floating avatar (the desktop UI's avatar/window.py) ----
+
+    def avatar_startup_plan(self) -> dict:
+        """MainWindow._init_avatar() + should_start_hidden(), for webui/app.py:
+        the floating avatar shows at start once an avatar is built and "Show
+        the avatar when Wave starts" is on (Settings -> Avatar); the dashboard
+        then starts hidden unless "Also show the full dashboard window on
+        startup" is on - as the desktop UI has done since Tier 25. `aspect` is
+        the photo's width/height, for the avatar window's shape."""
+        settings = self._load_settings_dict()
+        try:
+            manifest = avatar_rig.load_manifest(AVATAR_RIG_DIR)
+        except Exception:
+            manifest = None
+        companion = bool(manifest) and bool(settings.get("avatar_show_on_startup", True))
+        hidden = companion and not bool(settings.get("avatar_show_dashboard_on_startup", False))
+        width, height = (manifest or {}).get("width") or 1, (manifest or {}).get("height") or 1
+        return {"companion": companion, "dashboard_hidden": hidden, "aspect": float(width) / float(height)}
+
+    def set_companion(self, window):
+        """Called by webui/app.py with the floating avatar window (None as it
+        closes). While it's open, "show/hide the dashboard" is a skill the
+        brain can use (brain/handlers/avatar.py), as on the desktop."""
+        self._companion = window
+        set_active_controller(_WebAvatarController(self) if window is not None else None)
+
+    def _show_dashboard(self) -> str:
         win = self._window
         if win is None:
-            return
-        try:
-            win.evaluate_js(f"window.Wave && window.Wave.dispatch({json.dumps(event)}, {json.dumps(payload)})")
-        except Exception:
-            logger.debug(f"push({event}) failed - window likely closing", exc_info=True)
+            return "Dashboard abhi available nahi hai."
+        win.show()
+        win.restore()
+        self._window_hidden = False
+        logger.info("Dashboard shown (avatar left running).")
+        return "Dashboard khol diya."
+
+    def _hide_dashboard(self) -> str:
+        win = self._window
+        if win is None:
+            return "Dashboard abhi available nahi hai."
+        win.hide()
+        self._window_hidden = True
+        logger.info("Dashboard hidden (avatar still running).")
+        return "Dashboard chhupa diya."
+
+    @_safe
+    def companion_show_dashboard(self):
+        """The avatar's right-click "Show Wave UI"."""
+        return _ok(result=self._show_dashboard())
+
+    @_safe
+    def companion_hide(self):
+        """The avatar's right-click "Hide avatar"."""
+        if self._companion is not None:
+            self._companion.hide()
+        return _ok()
+
+    @_safe
+    def quit_wave(self):
+        """The avatar's right-click "Quit Wave": closing the dashboard window
+        shuts Wave down (webui/app.py), the avatar window with it."""
+        win = self._window
+        if win is not None:
+            win.destroy()
+        elif self._companion is not None:
+            self._companion.destroy()
+        return _ok()
+
+    @_safe
+    def companion_hint(self):
+        """Once, the first time the dashboard starts hidden behind the avatar:
+        how to open it."""
+        if not getattr(self, "_window_hidden", False) or self._load_settings_dict().get("companion_hint_shown"):
+            return _ok(text="")
+        self.save_settings({"companion_hint_shown": True})
+        return _ok(text="Right-click → Show Wave UI (or Ctrl+Alt+W) opens the dashboard.")
 
     # ---- bootstrap / settings ----------------------------------------
 

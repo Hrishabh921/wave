@@ -470,6 +470,15 @@ button, input, textarea, select { font-family: inherit; }
 }
 .dodo-stage:not(:has(#avatar-panel)) .dodo-state { display: none; }
 .avatar-panel[data-avatar-state="speaking"] .avatar-frame { border-color: var(--accent-1); }
+/* Tier 66: the floating avatar window (companion.html) - the photo fills it */
+body.companion { background: #000000; }
+body.companion #mount { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+body.companion .avatar-frame { border-radius: 14px; }
+.companion-menu { position: fixed; z-index: 10; min-width: 150px; padding: 4px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+.companion-menu .item { padding: 7px 12px; border-radius: 6px; color: var(--text-main); font-size: 12px; cursor: pointer; }
+.companion-menu .item:hover { background: var(--accent-1); color: #000000; }
+.companion-menu .sep { height: 1px; margin: 4px 6px; background: var(--border); }
+.companion-hint { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 5; padding: 6px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.72); color: #FFFFFF; font-size: 11px; line-height: 1.35; text-align: center; pointer-events: none; }
 .avatar-panel[data-avatar-state="thinking"] .avatar-frame { border-color: var(--warning); }
 .avatar-panel[data-avatar-state="listening"] .avatar-frame { border-color: var(--accent-2); }
 

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Wave</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="css/tokens.css">
+    <link rel="stylesheet" href="css/main.css">
+</head>
+<body class="companion">
+    <!-- Tier 66: the floating avatar (webui/app.py's _open_companion) - the
+         desktop UI's avatar/window.py for Wave web. The same avatar as the
+         Dodo page (js/avatar.js), the same events from webui/bridge.py. -->
+    <div id="mount"></div>
+    <div id="menu" class="companion-menu hidden" role="menu">
+        <div class="item" data-act="show" role="menuitem">Show Wave UI</div>
+        <div class="item" data-act="hide" role="menuitem">Hide avatar</div>
+        <div class="sep"></div>
+        <div class="item" data-act="quit" role="menuitem">Quit Wave</div>
+    </div>
+    <div id="hint" class="companion-hint hidden"></div>
+    <script src="js/bridge.js"></script>
+    <script src="js/avatar.js"></script>
+    <script src="js/companion.js"></script>
+</body>
+</html>

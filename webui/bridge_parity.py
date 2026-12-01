@@ -1077,6 +1077,16 @@ class ParityMixin:
             r = render_live()
             if r.get("ok") and r.get("started"):
                 note += " Lifelike animation ban rahi hai (kuch minute) - Dodo page par apne aap aa jayegi."
+        # Tier 66: the floating avatar shows the new face too - and a first
+        # avatar opens it right away, as on the desktop (no restart needed).
+        self._push("avatar_rebuilt", {})
+        opener = getattr(self, "_open_companion", None)
+        if getattr(self, "_companion", None) is None and opener is not None \
+                and self._load_settings_dict().get("avatar_show_on_startup", True):
+            try:
+                opener()
+            except Exception:
+                logger.debug("couldn't open the avatar window", exc_info=True)
         return _ok(result="Avatar ban gaya aur dikhayi de raha hai." + note)
 
     @_safe
