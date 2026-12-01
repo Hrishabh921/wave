@@ -27,6 +27,7 @@ from voice.tts_cache import phrase_cache
 # (and its LanguageTracker singleton) the moment a test pops
 # "voice.language" from sys.modules expecting a fresh one - see
 # voice/stt.py's own import of the same module for the full explanation.
+import voice.hinglish_script as hinglish_script
 import voice.language as language
 import voice.text_prep as text_prep
 from voice.clone_client import CloneProcessError, CloneVoiceProcess
@@ -489,6 +490,7 @@ class VoiceEngine:
         self._clone_futures = {}
         self._clone_warm = None
         self._clone_phrases = {}       # Tier 42: key -> (int16 pcm, rate)
+        self._clone_speech_waiting = 0  # Tier 65: sentences waiting for the clone to load
 
         # Tier 12: one output stream kept open across utterances - see
         # _persistent_output() and voice/audio_out.py.
@@ -1012,8 +1014,8 @@ class VoiceEngine:
         ~0.6s per word (generous for normal speech), at least 20s. A cloned
         sentence is synthesized before it plays - on a laptop CPU about
         twice as long as the speech itself - so once the clone process is up
-        it gets that time on top. (Nothing waits for the process to start:
-        until it's up, sentences go out in the edge-tts voice.)"""
+        it gets that time on top. (Waiting for the process to start - Tier
+        65, _wait_for_clone_start() - happens before this clock starts.)"""
         words = len(text.split())
         limit = max(20.0, words * 0.6)
         if self._clone_engine_current(self._clone_engine):
@@ -1036,10 +1038,44 @@ class VoiceEngine:
             except Exception:
                 pass
 
+    def _wait_for_clone_start(self, text: str) -> None:
+        """Tier 65: the cloned voice takes ~20 s to load after Wave starts (on
+        the CPU), and until it's up a sentence went out in the edge-tts voice -
+        the owner heard Neerja right after starting Wave web and took it for
+        the clone not working. A sentence now waits for it, up to
+        TTS_CLONE_WAIT_WHILE_LOADING_S - only while it is actually loading
+        (not when no voice sample is set, an edge-tts voice is picked, or the
+        clone failed to start), and not for a phrase already rendered. Runs
+        before the playback lock and the watchdog: waiting isn't playing. A
+        stop() ends the wait at once."""
+        limit = float(getattr(config, "TTS_CLONE_WAIT_WHILE_LOADING_S", 0) or 0)
+        if limit <= 0 or self._clone_load_failed or not self._clone_reference_ready():
+            return
+        if self._clone_engine_current(self._clone_engine):
+            return
+        clean = clean_for_speech(text)
+        if not clean or self._clone_phrase_cached(clean, language.classify(clean)) is not None:
+            return
+        future = self.warm_up_clone()
+        if future is None:
+            return
+        gen = self._interrupt_gen
+        end = time.monotonic() + limit
+        self._clone_speech_waiting += 1
+        try:
+            logger.info(f"Waiting for the cloned voice to load (up to {limit:.0f}s) before speaking.")
+            while not self._clone_engine_current(self._clone_engine) and not future.done():
+                if self.stop_event.is_set() or gen != self._interrupt_gen or time.monotonic() >= end:
+                    return
+                time.sleep(0.05)
+        finally:
+            self._clone_speech_waiting -= 1
+
     def _speak_task(self, text: str) -> bool:
         """Synthesizes and plays one utterance on the calling thread and
         returns whether audio was heard (also stored in last_playback_ok).
         Holds _playback_lock throughout - see speak()."""
+        self._wait_for_clone_start(text)
         with self._playback_lock:
             self._run_utterance(text)
             # Read under the lock: _run_utterance's early returns all leave
@@ -1966,11 +2002,27 @@ class VoiceEngine:
     def _clone_phrase_dir() -> str:
         return os.path.join(config.DATA_DIR, "voice_cache", "clone")
 
+    @staticmethod
+    def _clone_input(text: str, lang: str):
+        """(XTTS-v2 language, text) the cloned voice is given for `text` of
+        voice/language.py's class `lang`: Devanagari Hindi as "hi"; Hinglish
+        written in Devanagari and read as "hi" too (Tier 65 - romanized, XTTS
+        garbled it in either mode; see voice/hinglish_script.py); English as
+        "en"."""
+        if lang == language.HI:
+            return "hi", text_prep.prepare(text, "hi", numbers="all")
+        if lang == language.HINGLISH and getattr(config, "TTS_CLONE_HINGLISH_DEVANAGARI", True):
+            return "hi", hinglish_script.to_devanagari(text_prep.prepare(text, "hi", numbers="all"))
+        return "en", text_prep.prepare(text, "en", numbers="all")
+
     def _clone_phrase_key(self, text: str, lang: str):
-        """Changes with the voice sample (path, size, modification time)."""
+        """Changes with the voice sample (path, size, modification time) and
+        with what the clone is given to say (Tier 65: a Hinglish phrase kept
+        from before is said again, in Devanagari)."""
         ref = (getattr(config, "TTS_CLONE_REFERENCE_PATH", "") or "").strip()
         st = os.stat(ref)
-        raw = f"{os.path.abspath(ref)}|{st.st_mtime_ns}|{st.st_size}|{lang}|{text}"
+        xtts_lang, prepared = self._clone_input(text, lang)
+        raw = f"{os.path.abspath(ref)}|{st.st_mtime_ns}|{st.st_size}|{xtts_lang}|{prepared}"
         return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
     def _clone_phrase_cached(self, text: str, lang: str):
@@ -2003,7 +2055,7 @@ class VoiceEngine:
             lang = language.classify(clean)
             if self._clone_phrase_cached(clean, lang) is not None:
                 continue
-            if self._clone_futures or self._utterance_active:
+            if self._clone_futures or self._utterance_active or self._clone_speech_waiting:
                 return                                     # live speech first
             rendered = self._clone_render(clean, lang, self._interrupt_gen)
             if rendered is None:
@@ -2095,9 +2147,8 @@ class VoiceEngine:
         engine = self._get_clone_engine()
         if engine is None:
             return None
-        xtts_lang = "hi" if lang == language.HI else "en"
         try:
-            prepared = text_prep.prepare(text, xtts_lang, numbers="all")
+            xtts_lang, prepared = self._clone_input(text, lang)
             started = time.monotonic()
             samples, sample_rate = engine.synthesize(prepared, xtts_lang)
             if samples is None or len(samples) == 0:

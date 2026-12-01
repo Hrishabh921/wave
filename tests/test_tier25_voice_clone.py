@@ -252,12 +252,13 @@ class SpeakViaCloneTests(_BaseCloneTestCase):
         self._speak("hello", self.ttsmod.language.EN, fake_engine)
         self.assertEqual(calls[0]["lang"], "en")
 
-    def test_hinglish_lang_also_passes_en_language_code(self):
-        """Only language.HI routes to "hi" - HINGLISH (romanized Hindi)
-        falls to "en", same as _speak_via_kokoro()'s own routing."""
+    def test_hinglish_reaches_the_clone_in_devanagari_as_hindi(self):
+        """Tier 65: HINGLISH (romanized Hindi) used to go as "en", which the
+        clone garbled; it is written in Devanagari and read as "hi" now
+        (voice/hinglish_script.py, tests/test_tier65_*)."""
         fake_engine, calls = self._fake_clone_engine()
         self._speak("aaj mausam kaisa hai", self.ttsmod.language.HINGLISH, fake_engine)
-        self.assertEqual(calls[0]["lang"], "en")
+        self.assertEqual(calls[0], {"text": "आज मौसम कैसा है", "lang": "hi"})
 
     def test_float_samples_are_converted_to_clipped_int16_pcm_at_the_right_rate(self):
         samples = self.np.array([0.0, 0.5, -0.5, 1.0, -1.0, 2.0, -2.0], dtype=self.np.float32)

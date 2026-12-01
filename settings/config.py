@@ -501,6 +501,14 @@ class Config:
     # Tier 42: render "Systems active." / "Standing by." in the cloned voice
     # once and keep them on disk (voice_cache/), so they play at once.
     TTS_CLONE_PREWARM = os.getenv("TTS_CLONE_PREWARM", "true").strip().lower() not in ("false", "0", "no")
+    # Tier 65: a Hinglish sentence is written in Devanagari before the cloned
+    # voice says it (voice/hinglish_script.py) - romanized, XTTS-v2 garbled it.
+    TTS_CLONE_HINGLISH_DEVANAGARI = os.getenv(
+        "TTS_CLONE_HINGLISH_DEVANAGARI", "true").strip().lower() not in ("false", "0", "no")
+    # Tier 65: after a start the cloned voice takes ~20 s (CPU) to load; a
+    # sentence waits up to this many seconds for it instead of going out in
+    # the edge-tts voice. 0 = don't wait (the edge-tts voice until it's up).
+    TTS_CLONE_WAIT_WHILE_LOADING_S = _float_env("TTS_CLONE_WAIT_WHILE_LOADING_S", "30", min=0, max=300)
     # Tier 43: "open X" launches straight from Windows' own list of installed
     # apps (automation/app_index.py) instead of typing into the Start menu.
     APP_INDEX = os.getenv("APP_INDEX", "true").strip().lower() not in ("false", "0", "no")

@@ -109,6 +109,11 @@ class WaveWebBridge(ParityMixin):
     webui/bridge_parity.py's ParityMixin."""
 
     def __init__(self, brain=None):
+        settings = self._load_settings_dict()
+        # Tier 65: the cloned voice before anything else - it takes ~20 s to
+        # load on the CPU, and the brain, the mic and the models set up below
+        # held its start back by ~5 s (a reply that soon waits for it).
+        self._restore_voice_reference(settings)
         self.brain = brain or WaveBrain()
         self._parity_init()
         self._window = None
@@ -125,13 +130,11 @@ class WaveWebBridge(ParityMixin):
         self._live_server = None
         self._speech_pending = False      # Tier 29: reply handed to TTS, audio not started yet
         self._wake_phrases = ["hello wave", "wake up", "hey wave"]
-        settings = self._load_settings_dict()
         # Tier 30: start with the saved wake words (Settings -> Voice), so the
         # mic listens for them from its first second, before the page loads.
         saved = settings.get("wake_phrases")
         if isinstance(saved, list) and any(isinstance(p, str) and p.strip() for p in saved):
             self._wake_phrases = [p.strip().lower() for p in saved if isinstance(p, str) and p.strip()]
-        self._restore_voice_reference(settings)
         speaker_verifier.warm_up()   # Tier 32: the owner's voiceprint (their voice training) before the mic starts
         self._skills = UserSkillLoader(os.path.join(config.DATA_DIR, "user_skills"))
         self._remote = None  # lazy: webui/bridge.py's own Tier-23 reuse, see _get_remote()
