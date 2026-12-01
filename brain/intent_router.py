@@ -1130,6 +1130,22 @@ _RULES: List[_Rule] = [
     )),
     _Rule("toggle_hardware", _toggle_hardware),
     _Rule("theme_mode", _theme_mode),          # Tier 44
+    # Tier 67: Wave's own dashboard window (brain/handlers/avatar.py's
+    # show_ui/hide_ui) - before open_app/close_app, which took "open
+    # dashboard" / "dashboard kholo" for an app called "dashboard".
+    _Rule("show_ui", _contains_words(
+        "show_ui", "open dashboard", "open the dashboard", "open wave dashboard", "open my dashboard",
+        "show dashboard", "show the dashboard", "show me the dashboard", "dashboard kholo", "dashboard khol do",
+        "dashboard kholiye", "dashboard dikhao", "dashboard dikha do", "dashboard dikhado", "dashboard open karo",
+        "dashboard open kar do", "dashboard open kardo", "open the ui", "show the ui", "ui kholo", "ui dikhao",
+        "डैशबोर्ड खोलो", "डैशबोर्ड दिखाओ", "डैशबोर्ड ओपन करो",
+    )),
+    _Rule("hide_ui", _contains_words(
+        "hide_ui", "hide dashboard", "hide the dashboard", "close dashboard", "close the dashboard",
+        "dashboard band karo", "dashboard band kar do", "dashboard chhupao", "dashboard chupao",
+        "dashboard hide karo", "dashboard hide kar do", "hide the ui", "ui chhupao",
+        "डैशबोर्ड बंद करो", "डैशबोर्ड छुपाओ",
+    )),
     # Tier 11: before open_app, which would otherwise take "open display
     # settings" as an app called "display settings".
     _Rule("open_settings", _open_settings),

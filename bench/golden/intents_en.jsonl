@@ -343,3 +343,6 @@
 {"t": "dark mode", "i": "switch_to_dark_mode", "a": {}, "s": "terse", "n": "Tier 44"}
 {"t": "enable wifi", "i": "turn_wifi_on", "a": {}, "s": "terse", "n": "Tier 44"}
 {"t": "turn on bluetooth", "i": "turn_bluetooth_on", "a": {}, "s": "typed", "n": "Tier 44"}
+{"t": "open dashboard", "i": "show_ui", "a": {}, "s": "terse", "n": "Tier 67"}
+{"t": "open the dashboard", "i": "show_ui", "a": {}, "s": "typed", "n": "Tier 67"}
+{"t": "close the dashboard", "i": "hide_ui", "a": {}, "s": "typed", "n": "Tier 67"}

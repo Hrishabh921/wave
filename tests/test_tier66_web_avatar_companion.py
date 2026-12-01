@@ -117,19 +117,21 @@ class CompanionBridgeTests(unittest.TestCase):
         self.bridge.quit_wave()
         self.assertEqual(self.main.calls[-1], "destroy")
 
-    def test_the_brain_shows_and_hides_the_dashboard_while_the_avatar_is_open(self):
+    def test_the_brain_shows_and_hides_the_dashboard(self):
         from brain.handlers import avatar as skills
+        self.bridge.register_dashboard_controller()
+        self.addCleanup(self.bridge.register_dashboard_controller, False)
         self.assertEqual(skills._skill_hide_ui(None, {}), "Dashboard chhupa diya.")
         self.assertEqual(skills._skill_show_ui(None, {}), "Dashboard khol diya.")
         self.assertEqual(self.main.calls, ["hide", "show", "restore"])
-        self.bridge.set_companion(None)
+        self.bridge.register_dashboard_controller(False)
         self.assertEqual(skills._skill_show_ui(None, {}), skills._NO_CONTROLLER_MESSAGE)
 
     def test_the_hint_shows_once_when_the_dashboard_started_hidden(self):
         self.bridge._window_hidden = False
         self.assertEqual(self.bridge.companion_hint()["text"], "")
         self.bridge._window_hidden = True
-        self.assertIn("Show Wave UI", self.bridge.companion_hint()["text"])
+        self.assertIn("Dashboard button", self.bridge.companion_hint()["text"])
         self.assertEqual(self.bridge.companion_hint()["text"], "")
 
     def test_a_new_avatar_reaches_the_floating_one(self):
@@ -177,12 +179,17 @@ class AppWindowsTests(unittest.TestCase):
             def set_companion(self, w):
                 self._companion = w
 
+            def register_dashboard_controller(self, on=True):
+                self._controller_on = on
+
             cancel_reply = _shutdown_services = lambda self: None
 
         import webui.app as app
         import webui.bridge as bridge_module
+        # a 1920x1080 screen at 125%: 1536x864 logical, the taskbar 38 of it
         with mock.patch.dict(sys.modules, {"webview": fake_webview}), \
-                mock.patch.object(bridge_module, "WaveWebBridge", FakeBridge):
+                mock.patch.object(bridge_module, "WaveWebBridge", FakeBridge), \
+                mock.patch.object(app, "_work_area", return_value=(0.0, 0.0, 1536.0, 825.6)):
             app.run()
         return created
 
@@ -195,8 +202,7 @@ class AppWindowsTests(unittest.TestCase):
             self.assertTrue(companion.kw[flag], flag)
         self.assertFalse(companion.kw["focus"])
         self.assertEqual((companion.kw["width"], companion.kw["height"]), (391, 220))
-        self.assertLessEqual(companion.kw["x"] + companion.kw["width"], 1920)
-        self.assertLessEqual(companion.kw["y"] + companion.kw["height"], 1080 - 48)
+        self.assertEqual((companion.kw["x"], companion.kw["y"]), (1536 - 391 - 24, 825 - 220 - 24))
         self.assertIn("destroy", companion.calls)                 # the dashboard closed: Wave quit
 
     def test_no_avatar_window_without_an_avatar(self):

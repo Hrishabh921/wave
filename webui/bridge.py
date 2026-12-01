@@ -270,10 +270,16 @@ class WaveWebBridge(ParityMixin):
 
     def set_companion(self, window):
         """Called by webui/app.py with the floating avatar window (None as it
-        closes). While it's open, "show/hide the dashboard" is a skill the
-        brain can use (brain/handlers/avatar.py), as on the desktop."""
+        closes)."""
         self._companion = window
-        set_active_controller(_WebAvatarController(self) if window is not None else None)
+
+    def register_dashboard_controller(self, on: bool = True):
+        """Called by webui/app.py once the dashboard window exists (and with
+        False as it closes): brain/handlers/avatar.py's show_ui/hide_ui -
+        "open dashboard", "dashboard band karo" - act on this bridge's
+        dashboard. Tier 67: always, not only while the avatar window is
+        open (Tier 66 tied them together, as the desktop UI does)."""
+        set_active_controller(_WebAvatarController(self) if on else None)
 
     def _show_dashboard(self) -> str:
         win = self._window
@@ -324,7 +330,7 @@ class WaveWebBridge(ParityMixin):
         if not getattr(self, "_window_hidden", False) or self._load_settings_dict().get("companion_hint_shown"):
             return _ok(text="")
         self.save_settings({"companion_hint_shown": True})
-        return _ok(text="Right-click → Show Wave UI (or Ctrl+Alt+W) opens the dashboard.")
+        return _ok(text="The Dashboard button, Ctrl+Alt+W or saying “open dashboard” opens the dashboard.")
 
     # ---- bootstrap / settings ----------------------------------------
 

@@ -386,9 +386,10 @@ class CasePreservationTests(unittest.TestCase):
 # somewhere else. 135 = 63 pre-Tier-17 rules + 72 added this tier.
 # ---------------------------------------------------------------------------
 class RuleCountRegressionTests(unittest.TestCase):
-    def test_rule_count_is_136(self):
-        # 135 + Tier 44's theme_mode (light/dark mode).
-        self.assertEqual(len(ir._RULES), 136,
+    def test_rule_count_is_138(self):
+        # 135 + Tier 44's theme_mode (light/dark mode) + Tier 67's show_ui /
+        # hide_ui (Wave's own dashboard: "open dashboard", "dashboard kholo").
+        self.assertEqual(len(ir._RULES), 138,
                          "brain/intent_router.py's _RULES count changed - update this pin "
                          "deliberately if a later tier adds/removes rules on purpose")
 

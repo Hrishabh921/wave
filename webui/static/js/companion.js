@@ -31,6 +31,12 @@
         wave.call(ACTIONS[item.dataset.act]);
     });
 
+    // Tier 67: the bottom-right button opens the dashboard. A press on it or
+    // on the menu doesn't drag the window (easy_drag listens on window).
+    const openBtn = document.getElementById("open-dashboard");
+    openBtn.addEventListener("click", () => wave.call("companion_show_dashboard"));
+    [openBtn, menu].forEach((el) => el.addEventListener("mousedown", (e) => e.stopPropagation()));
+
     wave.on("voice_mode", (p) => { if (p) WaveAvatar.setMicOn(p.mode === "AWAKE"); });
     wave.on("avatar_rebuilt", () => WaveAvatar.reload());
 

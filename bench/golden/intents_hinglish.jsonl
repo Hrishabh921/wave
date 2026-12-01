@@ -101,3 +101,5 @@
 {"t": "dark mode band karo", "i": "switch_to_light_mode", "a": {}, "s": "typed", "n": "Tier 44: off = light"}
 {"t": "bluetooth chalu karo", "i": "turn_bluetooth_on", "a": {}, "s": "terse", "n": "Tier 44"}
 {"t": "wifi on karo", "i": "turn_wifi_on", "a": {}, "s": "terse", "n": "Tier 44"}
+{"t": "dashboard kholo", "i": "show_ui", "a": {}, "s": "terse", "n": "Tier 67"}
+{"t": "dashboard band karo", "i": "hide_ui", "a": {}, "s": "terse", "n": "Tier 67"}
