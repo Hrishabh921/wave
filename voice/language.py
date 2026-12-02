@@ -172,9 +172,17 @@ class LanguageTracker:
 
     # ---- what the recognizers should be told ---------------------------
     def whisper_language(self) -> Optional[str]:
-        """The language code to decode with, or None to let Whisper detect it
-        (before anything decisive has been heard). Hinglish decodes as "en"
-        so it stays in Latin letters - the intent router reads both scripts."""
+        """The language code to decode with. Hinglish decodes as "en" so it
+        stays in Latin letters - the intent router reads both scripts.
+
+        Tier 68: in config.STT_LANGUAGE_MODE "hinglish" (the default) that's
+        "en" always, from the first word on - Roman Hinglish or English,
+        never Devanagari. Left to detect the language (Tier 13's "auto":
+        None until something decisive is heard), Whisper took the owner's
+        Hinglish for Hindi, wrote it - garbled - in Devanagari, and the
+        tracker kept the rest of the session in Hindi."""
+        if language_mode() == "hinglish":
+            return EN
         with self._lock:
             if not self._history:
                 return None
@@ -183,7 +191,7 @@ class LanguageTracker:
     def google_language(self, configured: str = "en-IN") -> str:
         """Google's recognizer takes one BCP-47 tag per request."""
         with self._lock:
-            if self._current == HI:
+            if self._current == HI and language_mode() != "hinglish":    # Tier 68: Roman letters always
                 return "hi-IN"
             if (configured or "").lower().startswith("hi"):
                 return "en-IN"           # configured Hindi, but the user is speaking English/Hinglish
@@ -200,6 +208,8 @@ class LanguageTracker:
         stays Roman Hinglish, and English speech barely changes (15.8% ->
         16.9% word errors on 120 English clips). STT_HINGLISH_PROMPT=false
         goes back to no prompt in English."""
+        if language_mode() == "hinglish":
+            return HINGLISH_PROMPT                         # Tier 68: decoded as "en" always
         with self._lock:
             cur = self._current
         if cur == HI:
@@ -211,6 +221,21 @@ class LanguageTracker:
 
 HINDI_PROMPT = "हाँ, ठीक है। वेव, क्रोम खोलो। आज मौसम कैसा है?"
 HINGLISH_PROMPT = "Haan, theek hai. Wave, Chrome kholo. Volume badhao. Kal subah yaad dilana."
+
+
+LANGUAGE_MODES = ("hinglish", "auto")
+
+
+def language_mode() -> str:
+    """config.STT_LANGUAGE_MODE (Tier 68): "hinglish" - speech is written in
+    Roman letters always (decoded as "en" with HINGLISH_PROMPT) - or "auto",
+    the conversation's language as the tracker follows it (Tier 13)."""
+    try:
+        from settings.config import config  # noqa: PLC0415 - this module stays importable on its own
+    except Exception:
+        return "auto"
+    value = (getattr(config, "STT_LANGUAGE_MODE", "hinglish") or "hinglish").strip().lower()
+    return value if value in LANGUAGE_MODES else "hinglish"
 
 
 def _hinglish_prompt_in_english() -> bool:

@@ -58,7 +58,12 @@ def load_voice_sample(path: str, sample_rate: int = COND_SAMPLE_RATE):
 
 class XttsVoice:
     """A loaded XTTS-v2 model plus the user's voice: set_reference() once,
-    then synthesize() each sentence."""
+    then synthesize() each sentence.
+
+    Tier 68 (voice/clone_worker.py sets them from Wave's config, before
+    set_reference()): `temperature` replaces the model's own (0.75) when
+    set, and `trim_reference` leaves the sample's rough ends out of what the
+    voice is learned from (voice/clone_clarity.py's clearest_span())."""
 
     def __init__(self, model, sample_rate: int = 24000, device: str = "cpu", loader=load_voice_sample):
         missing = [name for name in MODEL_METHODS if not callable(getattr(model, name, None))]
@@ -70,16 +75,29 @@ class XttsVoice:
         self._loader = loader
         self._key = None
         self._latents = None
+        self.temperature = None
+        self.trim_reference = False
 
     def set_reference(self, path: str) -> bool:
         """Works out (gpt conditioning latents, speaker embedding) for the
         sample at `path`. Returns False when that exact file (path + mtime +
         size) is already in use."""
-        key = (path, os.path.getmtime(path), os.path.getsize(path))
+        key = (path, os.path.getmtime(path), os.path.getsize(path), bool(self.trim_reference))
         if key == self._key:
             return False
         cfg = self.model.config
         audio = self._loader(path, COND_SAMPLE_RATE)
+        if self.trim_reference:
+            from voice.clone_clarity import clearest_span  # noqa: PLC0415
+            total = audio.shape[-1]
+            row = audio[0]
+            start, end = clearest_span(row.detach().cpu().numpy() if hasattr(row, "detach") else np.asarray(row),
+                                       COND_SAMPLE_RATE)
+            if (start, end) != (0, total):
+                audio = audio[:, start:end]
+                visible.info(f"Voice sample: learning from {start / COND_SAMPLE_RATE:.1f}-"
+                             f"{end / COND_SAMPLE_RATE:.1f} s of {total / COND_SAMPLE_RATE:.1f} s "
+                             f"(its rough ends left out)")
         audio = audio[:, : COND_SAMPLE_RATE * int(getattr(cfg, "max_ref_len", 30))]
         if getattr(cfg, "sound_norm_refs", False):
             peak = float(audio.abs().max())
@@ -99,6 +117,8 @@ class XttsVoice:
             raise RuntimeError("no voice sample set")
         cfg = self.model.config
         settings = {k: getattr(cfg, k) for k in INFERENCE_KEYS if hasattr(cfg, k)}
+        if self.temperature:
+            settings["temperature"] = float(self.temperature)
         out = self.model.inference(text, lang, self._latents[0], self._latents[1],
                                    enable_text_splitting=True, **settings)
         return np.asarray(out["wav"], dtype=np.float32)

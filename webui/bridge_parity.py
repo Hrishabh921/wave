@@ -1077,16 +1077,10 @@ class ParityMixin:
             r = render_live()
             if r.get("ok") and r.get("started"):
                 note += " Lifelike animation ban rahi hai (kuch minute) - Dodo page par apne aap aa jayegi."
-        # Tier 66: the floating avatar shows the new face too - and a first
-        # avatar opens it right away, as on the desktop (no restart needed).
+        # Tier 66: the Dodo window shows the new face too. Tier 68: a first
+        # avatar doesn't open Dodo full screen over the dashboard being used
+        # - she's on its Dodo page, and full screen from the next start.
         self._push("avatar_rebuilt", {})
-        opener = getattr(self, "_open_companion", None)
-        if getattr(self, "_companion", None) is None and opener is not None \
-                and self._load_settings_dict().get("avatar_show_on_startup", True):
-            try:
-                opener()
-            except Exception:
-                logger.debug("couldn't open the avatar window", exc_info=True)
         return _ok(result="Avatar ban gaya aur dikhayi de raha hai." + note)
 
     @_safe
@@ -1271,17 +1265,16 @@ class ParityMixin:
             logger.warning(f"Global hotkeys not available: {e}")
 
     def _toggle_window_visibility(self):
-        win = getattr(self, "_window", None)
-        if win is None:
+        """Ctrl+Alt+W. Tier 68: through the same switch as the Dashboard
+        button and "open dashboard" - the dashboard and Dodo full screen
+        take turns."""
+        if getattr(self, "_window", None) is None:
             return
         try:
-            hidden = getattr(self, "_window_hidden", False)
-            if hidden:
-                win.show()
-                win.restore()
+            if getattr(self, "_window_hidden", False):
+                self._show_dashboard()
             else:
-                win.hide()
-            self._window_hidden = not hidden
+                self._hide_dashboard()
         except Exception:
             logger.debug("toggle window failed", exc_info=True)
 

@@ -12,6 +12,12 @@ from voice import language as L
 from voice import text_prep as T
 
 
+def setUpModule():
+    # Tier 68: written for Whisper detecting the language - Wave's default is
+    # Hinglish now (tests/test_tier68_*.py).
+    S.pin_config(STT_LANGUAGE_MODE="auto")
+
+
 class ClassifyTests(unittest.TestCase):
     CASES = [
         ("आज मौसम कैसा है", L.HI),

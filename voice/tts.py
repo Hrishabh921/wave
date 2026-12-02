@@ -27,6 +27,7 @@ from voice.tts_cache import phrase_cache
 # (and its LanguageTracker singleton) the moment a test pops
 # "voice.language" from sys.modules expecting a fresh one - see
 # voice/stt.py's own import of the same module for the full explanation.
+import voice.clone_clarity as clone_clarity
 import voice.hinglish_script as hinglish_script
 import voice.language as language
 import voice.text_prep as text_prep
@@ -490,6 +491,7 @@ class VoiceEngine:
         self._clone_futures = {}
         self._clone_warm = None
         self._clone_phrases = {}       # Tier 42: key -> (int16 pcm, rate)
+        self._clarity = None           # Tier 68: the voice's clone_clarity.Calibration
         self._clone_speech_waiting = 0  # Tier 65: sentences waiting for the clone to load
 
         # Tier 12: one output stream kept open across utterances - see
@@ -1949,7 +1951,8 @@ class VoiceEngine:
             started = time.monotonic()
             try:
                 engine = CloneVoiceProcess(model_name, reference_path,
-                                           device=getattr(config, "TTS_CLONE_DEVICE", "auto"))
+                                           device=getattr(config, "TTS_CLONE_DEVICE", "auto"),
+                                           **self._clone_voice_settings())
                 info = engine.start() or {}
                 self._clone_engine = engine
                 logger.info(f"Voice clone ready from '{reference_path}' on {info.get('device', '?')} "
@@ -2016,14 +2019,72 @@ class VoiceEngine:
         return "en", text_prep.prepare(text, "en", numbers="all")
 
     def _clone_phrase_key(self, text: str, lang: str):
-        """Changes with the voice sample (path, size, modification time) and
+        """Changes with the voice sample (path, size, modification time),
         with what the clone is given to say (Tier 65: a Hinglish phrase kept
-        from before is said again, in Devanagari)."""
+        from before is said again, in Devanagari) and (Tier 68) with how the
+        voice is shaped and polished - a phrase kept from before Tier 68 is
+        said again, clearer."""
         ref = (getattr(config, "TTS_CLONE_REFERENCE_PATH", "") or "").strip()
         st = os.stat(ref)
         xtts_lang, prepared = self._clone_input(text, lang)
-        raw = f"{os.path.abspath(ref)}|{st.st_mtime_ns}|{st.st_size}|{xtts_lang}|{prepared}"
+        raw = f"{os.path.abspath(ref)}|{st.st_mtime_ns}|{st.st_size}|{xtts_lang}|{prepared}|{self._clone_shape_tag()}"
         return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+    # ---- Tier 68: the cloned voice, clear (voice/clone_clarity.py) ----
+
+    @staticmethod
+    def _clone_voice_settings() -> dict:
+        """How the clone process shapes the voice (config): XTTS-v2's
+        temperature (None = its own) and whether the sample's rough ends are
+        left out - voice/clone_client.py passes both to the worker."""
+        temperature = float(getattr(config, "TTS_CLONE_TEMPERATURE", 0.0) or 0.0)
+        return {"temperature": temperature if temperature > 0 else None,
+                "trim_reference": bool(getattr(config, "TTS_CLONE_TRIM_REFERENCE", True))}
+
+    def _clone_shape_tag(self) -> str:
+        settings = self._clone_voice_settings()
+        tag = f"t={settings['temperature']}|trim={int(settings['trim_reference'])}"
+        if not getattr(config, "TTS_CLONE_CLARITY", True):
+            return tag + "|clarity=off"
+        calibration = self._clarity_state()
+        learned = calibration.profile_id if calibration is not None and calibration.profile is not None else "sample"
+        return f"{tag}|clarity=v{clone_clarity.VERSION}-{learned}"
+
+    def _clarity_state(self):
+        """The current voice's clone_clarity.Calibration (its learned filter
+        is kept in voice_cache/clone/) - None without a readable voice sample."""
+        ref = (getattr(config, "TTS_CLONE_REFERENCE_PATH", "") or "").strip()
+        try:
+            st = os.stat(ref)
+        except (OSError, ValueError):
+            return None
+        settings = self._clone_voice_settings()
+        signature = (f"{os.path.abspath(ref)}|{st.st_mtime_ns}|{st.st_size}|t={settings['temperature']}"
+                     f"|trim={int(settings['trim_reference'])}")
+        calibration = self._clarity
+        if calibration is None or calibration.signature != signature:
+            name = "clarity_" + hashlib.sha1(signature.encode("utf-8")).hexdigest()[:16] + ".json"
+            calibration = self._clarity = clone_clarity.Calibration(os.path.join(self._clone_phrase_dir(), name),
+                                                                    signature)
+        return calibration
+
+    def _polish_clone(self, samples, sample_rate: int):
+        """One cloned sentence through clone_clarity.polish(): with the
+        filter learned from the clone's own voice once there is one, the
+        voice sample's until then. Anything going wrong leaves the sentence
+        as the clone said it."""
+        if len(samples) < sample_rate * clone_clarity.MIN_SECONDS:
+            return samples
+        try:
+            calibration = self._clarity_state()
+            profile = calibration.add(samples, sample_rate) if calibration is not None else None
+            if profile is None:
+                profile = clone_clarity.profile_for((getattr(config, "TTS_CLONE_REFERENCE_PATH", "") or "").strip(),
+                                                    self._clone_voice_settings()["trim_reference"])
+            return clone_clarity.polish(samples, sample_rate, profile)
+        except Exception as e:
+            logger.warning(f"Clarity filter skipped for this sentence: {e}")
+            return samples
 
     def _clone_phrase_cached(self, text: str, lang: str):
         """(pcm, rate) of a prewarmed phrase in the current cloned voice, or None."""
@@ -2078,6 +2139,7 @@ class VoiceEngine:
         engine, self._clone_engine = self._clone_engine, None
         self._clone_load_failed = False
         self._clone_phrases = {}
+        self._clarity = None
         if engine is not None:
             engine.close()
 
@@ -2158,6 +2220,8 @@ class VoiceEngine:
             # running on this machine (see config.TTS_CLONE_DEVICE).
             logger.info(f"Voice clone: {len(pcm) / sample_rate:.1f}s of audio "
                         f"in {time.monotonic() - started:.1f}s")
+            if getattr(config, "TTS_CLONE_CLARITY", True):
+                pcm = np.clip(self._polish_clone(pcm, int(sample_rate)), -1.0, 1.0)   # Tier 68
             return (pcm * 32767.0).astype(np.int16), int(sample_rate)
         except Exception as e:
             if isinstance(e, CloneProcessError) and not getattr(engine, "alive", True):

@@ -1374,8 +1374,11 @@
             App.stackEl.appendChild(p.root);
         });
         App.pages.forEach((p) => qtColumns(p.root));
-        App.pages[0].root.classList.add("current");
-        setNavChecked(0);
+        // Tier 68: behind Dodo full screen the dashboard waits on its Dodo
+        // page, so she's still there when it opens.
+        stack.index = b && b.start_page === "dodo" ? IDX.DODO : IDX.HOME;
+        App.pages[stack.index].root.classList.add("current");
+        setNavChecked(stack.index);
         initDrag();
         wireEvents();
         sys.ip.textContent = `Local IP: ${state.localIp}`;

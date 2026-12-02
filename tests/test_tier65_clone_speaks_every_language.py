@@ -69,10 +69,12 @@ class CloneInputTests(t25._BaseCloneTestCase):
 
     def test_a_kept_phrase_is_keyed_by_what_the_clone_was_given(self):
         lang = self.ttsmod.language
-        with self._cfg():
+        with self._cfg(TTS_CLONE_CLARITY=False, TTS_CLONE_TEMPERATURE=0.65, TTS_CLONE_TRIM_REFERENCE=True):
             key = self.engine._clone_phrase_key("Kal milte hain", lang.HINGLISH)
             st = os.stat(self.reference_path)
-            raw = f"{os.path.abspath(self.reference_path)}|{st.st_mtime_ns}|{st.st_size}|hi|कल मिलते हैं"
+            # Tier 68: and by how the voice is shaped and polished
+            raw = (f"{os.path.abspath(self.reference_path)}|{st.st_mtime_ns}|{st.st_size}|hi|कल मिलते हैं"
+                   f"|t=0.65|trim=1|clarity=off")
             self.assertEqual(key, hashlib.sha1(raw.encode("utf-8")).hexdigest())
 
 

@@ -724,8 +724,9 @@
     }
 
     function avatar() {
-        S.avatarShow = new W.Check("Show the avatar when Wave starts", true);
-        S.avatarDash = new W.Check("Also show the full dashboard window on startup", false);
+        // Tier 68: Dodo full screen at start, the dashboard behind her - or the dashboard alone
+        S.avatarShow = new W.Check("Show Dodo full screen when Wave starts", true);
+        S.avatarDash = new W.Check("Start on the dashboard instead", false);
         const photo = lineEdit("A clear, front-facing, well-lit photo of you...", "small");
         const voiceIn = lineEdit("(Optional, for Tier 25's voice cloning) a clean ~20-30s voice sample...", "small");
         const status = el("div", { class: "wrap", style: { color: "var(--text-muted)", fontSize: "11px", lineHeight: 1.33 } }, "No avatar built yet - pick a photo above to get started.");
@@ -773,7 +774,7 @@
         return sp([
             heading("AVATAR COMPANION"),
             fpanel([S.avatarShow.root, S.avatarDash.root, el("div", { class: "wrap", style: { color: "var(--text-muted)", fontSize: "11px", lineHeight: 1.33 } },
-                "With both left as above, only the avatar is visible - say 'wave ka ui dikhao' (or 'show the UI') any time to open the dashboard, and 'ui chhupao' to hide it again.")]),
+                "With both left as above, Wave starts with Dodo full screen - her Open Dashboard button, Esc, Ctrl+Alt+W or saying 'open dashboard' opens the dashboard, and 'dashboard band karo' brings her back.")]),
             divider(),
             fpanel([heading("BUILD YOUR AVATAR"),
                 el("div", { class: "hbox", style: { gap: "6px", alignItems: "center" } }, [photo, browse(photo, "photo")]),

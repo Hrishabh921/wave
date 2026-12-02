@@ -8,6 +8,10 @@ right-click menu (Show Wave UI / Hide avatar / Quit Wave), and the brain's
 Wave web only said the web UI didn't have it. Wave web is the main Wave now
 (the owner, 2026-12-01), so it has them: a second pywebview window
 (static/companion.html) showing the same avatar as the Dodo page.
+
+Tier 68 (the owner's ask) made that window Dodo full screen - the window Wave
+starts with - and the dashboard and it take turns instead of showing
+together; the assertions that changed say so.
 """
 import json
 import os
@@ -82,11 +86,11 @@ class StartupPlanTests(unittest.TestCase):
     def test_a_built_avatar_shows_and_the_dashboard_waits_behind_it(self):
         plan = self._plan({}, {"frames": {}, "width": 1280, "height": 720})
         self.assertEqual((plan["companion"], plan["dashboard_hidden"]), (True, True))
-        self.assertAlmostEqual(plan["aspect"], 1280 / 720)
 
-    def test_the_dashboard_on_startup_setting_shows_it_too(self):
+    def test_the_dashboard_on_startup_setting_starts_on_the_dashboard_alone(self):
+        # Tier 68: the two windows don't show together any more
         plan = self._plan({"avatar_show_dashboard_on_startup": True}, {"width": 1, "height": 1})
-        self.assertEqual((plan["companion"], plan["dashboard_hidden"]), (True, False))
+        self.assertEqual((plan["companion"], plan["dashboard_hidden"]), (False, False))
 
     def test_the_avatar_turned_off_at_start(self):
         plan = self._plan({"avatar_show_on_startup": False}, {"width": 1, "height": 1})
@@ -112,8 +116,8 @@ class CompanionBridgeTests(unittest.TestCase):
         self.assertEqual(self.bridge.companion_show_dashboard()["result"], "Dashboard khol diya.")
         self.assertEqual(self.main.calls, ["show", "restore"])
         self.assertFalse(self.bridge._window_hidden)
-        self.bridge.companion_hide()
-        self.assertEqual(self.companion.calls, ["hide"])
+        self.assertEqual(self.companion.calls, ["hide"])           # Tier 68: Dodo full screen goes
+        self.assertFalse(hasattr(self.bridge, "companion_hide"))   # Tier 68: no "Hide avatar" - Wave would vanish
         self.bridge.quit_wave()
         self.assertEqual(self.main.calls[-1], "destroy")
 
@@ -124,6 +128,7 @@ class CompanionBridgeTests(unittest.TestCase):
         self.assertEqual(skills._skill_hide_ui(None, {}), "Dashboard chhupa diya.")
         self.assertEqual(skills._skill_show_ui(None, {}), "Dashboard khol diya.")
         self.assertEqual(self.main.calls, ["hide", "show", "restore"])
+        self.assertEqual(self.companion.calls, ["show", "hide"])   # Tier 68: they take turns
         self.bridge.register_dashboard_controller(False)
         self.assertEqual(skills._skill_show_ui(None, {}), skills._NO_CONTROLLER_MESSAGE)
 
@@ -141,14 +146,16 @@ class CompanionBridgeTests(unittest.TestCase):
             self.bridge.build_avatar(os.path.join(REPO, "made_up_photo.jpg"))
         self.bridge._push.assert_any_call("avatar_rebuilt", {})
 
-    def test_a_first_avatar_opens_the_floating_one(self):
+    def test_a_first_avatar_does_not_cover_the_dashboard(self):
+        # Tier 68: Dodo full screen would cover the dashboard being used - she
+        # shows on its Dodo page, and full screen from the next start
         self.bridge.set_companion(None)
         opener = mock.Mock()
         self.bridge._open_companion = opener
         with mock.patch.object(self.bridge_module.avatar_rig, "build_rig"), \
                 mock.patch.object(self.bridge, "render_avatar_live", create=True, return_value={}):
             self.bridge.build_avatar(os.path.join(REPO, "made_up_photo.jpg"))
-        opener.assert_called_once_with()
+        opener.assert_not_called()
 
 
 class AppWindowsTests(unittest.TestCase):
@@ -194,19 +201,20 @@ class AppWindowsTests(unittest.TestCase):
         return created
 
     def test_the_avatar_window_opens_beside_a_hidden_dashboard_and_closes_with_it(self):
-        created = self._run({"companion": True, "dashboard_hidden": True, "aspect": 16 / 9})
+        created = self._run({"companion": True, "dashboard_hidden": True})
         main, companion = created
         self.assertTrue(main.kw["hidden"])
         self.assertTrue(companion.kw["url"].endswith("companion.html"))
-        for flag in ("frameless", "easy_drag", "on_top"):
-            self.assertTrue(companion.kw[flag], flag)
-        self.assertFalse(companion.kw["focus"])
-        self.assertEqual((companion.kw["width"], companion.kw["height"]), (391, 220))
-        self.assertEqual((companion.kw["x"], companion.kw["y"]), (1536 - 391 - 24, 825 - 220 - 24))
+        # Tier 68: full screen, not floating - not on top, not draggable, focused
+        self.assertTrue(companion.kw["fullscreen"])
+        self.assertTrue(companion.kw["frameless"])
+        self.assertFalse(companion.kw["easy_drag"])
+        self.assertFalse(companion.kw.get("on_top", False))
+        self.assertTrue(companion.kw.get("focus", True))
         self.assertIn("destroy", companion.calls)                 # the dashboard closed: Wave quit
 
     def test_no_avatar_window_without_an_avatar(self):
-        created = self._run({"companion": False, "dashboard_hidden": False, "aspect": 1.0})
+        created = self._run({"companion": False, "dashboard_hidden": False})
         self.assertEqual(len(created), 1)
         self.assertFalse(created[0].kw["hidden"])
 
@@ -220,9 +228,10 @@ class CompanionPageTests(unittest.TestCase):
         scripts = [line.strip() for line in html.splitlines() if "<script" in line]
         self.assertEqual(scripts, ['<script src="js/bridge.js"></script>', '<script src="js/avatar.js"></script>',
                                    '<script src="js/companion.js"></script>'])
-        for label in ("Show Wave UI", "Hide avatar", "Quit Wave"):
+        for label in ("Open dashboard", "Quit Wave"):              # Tier 68: no "Hide avatar"
             self.assertIn(label, html)
-        self.assertIn('{ show: "companion_show_dashboard", hide: "companion_hide", quit: "quit_wave" }', js)
+        self.assertNotIn("Hide avatar", html)
+        self.assertIn('{ show: "companion_show_dashboard", quit: "quit_wave" }', js)
         self.assertIn("WaveAvatar.build(mount)", js)
 
 

@@ -470,17 +470,17 @@ button, input, textarea, select { font-family: inherit; }
 }
 .dodo-stage:not(:has(#avatar-panel)) .dodo-state { display: none; }
 .avatar-panel[data-avatar-state="speaking"] .avatar-frame { border-color: var(--accent-1); }
-/* Tier 66: the floating avatar window (companion.html) - the photo fills it */
+/* Tier 66/68: the Dodo window (companion.html), full screen - the photo fills it */
 body.companion { background: #000000; }
 body.companion #mount { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
 body.companion .avatar-frame { border-radius: 14px; }
-.companion-menu { position: fixed; z-index: 10; min-width: 150px; padding: 4px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
-.companion-menu .item { padding: 7px 12px; border-radius: 6px; color: var(--text-main); font-size: 12px; cursor: pointer; }
+.companion-menu { position: fixed; z-index: 10; min-width: 170px; padding: 4px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+.companion-menu .item { padding: 8px 14px; border-radius: 6px; color: var(--text-main); font-size: 13px; cursor: pointer; }
 .companion-menu .item:hover { background: var(--accent-1); color: #000000; }
 .companion-menu .sep { height: 1px; margin: 4px 6px; background: var(--border); }
-.companion-hint { position: fixed; left: 8px; right: 8px; top: 8px; z-index: 5; padding: 6px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.72); color: #FFFFFF; font-size: 11px; line-height: 1.35; text-align: center; pointer-events: none; }
-/* Tier 67: the bottom-right "Dashboard" button */
-.companion-open { position: fixed; right: 10px; bottom: 10px; z-index: 6; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(0, 0, 0, 0.62); color: #FFFFFF; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; cursor: pointer; }
+.companion-hint { position: fixed; left: 50%; top: 24px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); z-index: 5; padding: 8px 16px; border-radius: 10px; background: rgba(0, 0, 0, 0.72); color: #FFFFFF; font-size: 13px; line-height: 1.4; text-align: center; pointer-events: none; }
+/* Tier 67/68: the bottom-right "Open Dashboard" button, sized for a full screen */
+.companion-open { position: fixed; right: 28px; bottom: 28px; z-index: 6; padding: 11px 22px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.4); background: rgba(0, 0, 0, 0.62); color: #FFFFFF; font-size: 14px; font-weight: 700; letter-spacing: 0.5px; cursor: pointer; }
 .companion-open:hover { background: var(--accent-1); border-color: var(--accent-1); color: #000000; }
 .avatar-panel[data-avatar-state="thinking"] .avatar-frame { border-color: var(--warning); }
 .avatar-panel[data-avatar-state="listening"] .avatar-frame { border-color: var(--accent-2); }

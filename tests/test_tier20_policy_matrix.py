@@ -39,6 +39,12 @@ from brain import content_trust, exfiltration, speak_guard, taint, tiers
 from settings.config import config
 
 
+def setUpModule():
+    # Tier 68: written for answering in each request's own language - Wave's default is
+    # Hinglish now (tests/test_tier68_*.py).
+    S.pin_config(REPLY_LANGUAGE="match")
+
+
 # =====================================================================
 # brain/exfiltration.py
 # =====================================================================

@@ -45,6 +45,12 @@ from database.db_manager import db  # noqa: E402
 FRIEND = {"contact_name": "Test Friend", "message": "running late"}
 
 
+def setUpModule():
+    # Tier 68: written for answering in each request's own language - Wave's default is
+    # Hinglish now (tests/test_tier68_*.py).
+    S.pin_config(REPLY_LANGUAGE="match")
+
+
 # =============================================================================
 # brain/confirm_gate.py
 # =============================================================================

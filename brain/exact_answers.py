@@ -17,6 +17,8 @@ import re
 from datetime import date, timedelta
 from typing import Optional
 
+from brain import reply_language
+
 _MONTHS = {
     "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3, "april": 4, "apr": 4, "may": 5,
     "june": 6, "jun": 6, "july": 7, "jul": 7, "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9,
@@ -98,7 +100,9 @@ def answer(text: str, today: Optional[date] = None):
     text = (text or "").strip()
     if not text or len(text) > 160:
         return None
-    hinglish = bool(_HINGLISH.search(text))
+    # Tier 68: in the language Wave answers in (brain/reply_language.py) -
+    # these have no Devanagari phrasings, so Hindi gets the Hinglish ones.
+    hinglish = reply_language.for_turn("hinglish" if _HINGLISH.search(text) else "en") != "en"
 
     m = _PERCENT.search(text)
     if m:

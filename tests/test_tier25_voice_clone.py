@@ -77,8 +77,9 @@ def _fake_process_cls(record, fail=False):
     """Stands in for voice/clone_client.py's CloneVoiceProcess."""
 
     class _FakeProcess:
-        def __init__(self, model_name, reference_path, device="auto"):
-            record.append({"model_name": model_name, "reference_path": reference_path, "device": device})
+        def __init__(self, model_name, reference_path, device="auto", temperature=None, trim_reference=False):
+            record.append({"model_name": model_name, "reference_path": reference_path, "device": device,
+                           "temperature": temperature, "trim_reference": trim_reference})
             self.model_name, self.reference_path, self.device = model_name, reference_path, device
             self.alive = True
             self.closed = False
@@ -155,12 +156,15 @@ class GetCloneEngineTests(_BaseCloneTestCase):
     def test_successful_start_passes_the_configured_model_sample_and_device(self):
         record = []
         cfg, has, proc = self._patched(record, TTS_CLONE_MODEL_NAME="tts_models/multilingual/multi-dataset/xtts_v2",
-                                       TTS_CLONE_DEVICE="auto")
+                                       TTS_CLONE_DEVICE="auto", TTS_CLONE_TEMPERATURE=0.65,
+                                       TTS_CLONE_TRIM_REFERENCE=True)
         with cfg, has, proc:
             engine = self.engine._get_clone_engine()
         self.assertIsNotNone(engine)
+        # Tier 68: and how the voice is shaped
         self.assertEqual(record, [{"model_name": "tts_models/multilingual/multi-dataset/xtts_v2",
-                                   "reference_path": self.reference_path, "device": "auto"}])
+                                   "reference_path": self.reference_path, "device": "auto",
+                                   "temperature": 0.65, "trim_reference": True}])
 
     def test_a_working_engine_is_cached_across_calls(self):
         record = []

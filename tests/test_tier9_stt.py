@@ -29,6 +29,12 @@ import _phase4_support as S  # noqa: F401  (adds the project root to sys.path)
 from test_phase5_stt_aec_wiring import _install_fakes, _FakeAudioData
 
 
+def setUpModule():
+    # Tier 68: written for Whisper detecting the language - Wave's default is
+    # Hinglish now (tests/test_tier68_*.py).
+    S.pin_config(STT_LANGUAGE_MODE="auto")
+
+
 def _fake_pyaudio_module(device_name=None, construct_raises=False):
     """Stands in for the real `pyaudio` module just enough for
     is_headphone_connected()'s PyAudio().get_default_host_api_info() /

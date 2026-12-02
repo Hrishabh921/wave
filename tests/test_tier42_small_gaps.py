@@ -32,6 +32,12 @@ import test_tier25_voice_clone as t25  # noqa: E402
 WED = date(2026, 11, 25)
 
 
+def setUpModule():
+    # Tier 68: written for answering in each request's own language - Wave's default is
+    # Hinglish now (tests/test_tier68_*.py).
+    S.pin_config(REPLY_LANGUAGE="match")
+
+
 class ExactAnswerTests(unittest.TestCase):
     def test_dates_and_percentages(self):
         cases = {

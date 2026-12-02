@@ -36,7 +36,7 @@ from brain import tool_select
 from brain.model_router import FAST, fast_model_for, language_of, model_router
 from brain.rolling_summary import rolling_summary
 from brain import response_cache
-from brain import exact_answers
+from brain import exact_answers, reply_language
 from brain import memory_context, people_graph
 from brain import context_line, grounding
 from brain.semantic_intents import semantic_intents
@@ -238,8 +238,9 @@ class _ToolLoopGovernor:
 # future one can share identical wording instead of drifting apart.
 TOOL_RESULT_GUIDANCE = (
     "\n\nTOOL RESULTS ARE NOW AVAILABLE. Reply to the user in one or two short, "
-    "natural sentences, in the same language and style they used (Hinglish if they "
-    "wrote Hinglish). Report exactly what the tool results say: never claim something "
+    "natural sentences, in the language the STYLE section above asks for - if it names "
+    "none, in the same language and style they used (Hinglish if they wrote Hinglish). "
+    "Report exactly what the tool results say: never claim something "
     "succeeded unless a result says so, never invent extra actions, and if a result says "
     "something failed or could not be confirmed, say that plainly. If the results are "
     "informational (system info, clipboard, search results, files found, remembered "
@@ -1099,9 +1100,10 @@ class WaveBrain:
     def _turn_language(self) -> str:
         """Tier 62: "en", "hinglish" or "hi" - the language this turn's
         request was made in (brain/model_router.py's language_of), for the fixed
-        confirmation question; "en" outside a turn."""
+        confirmation question; "en" outside a turn. Tier 68: or the one
+        config.REPLY_LANGUAGE always answers in (brain/reply_language.py)."""
         tls = getattr(self, "_route_tls", None)
-        return (getattr(tls, "language", None) if tls is not None else None) or "en"
+        return reply_language.for_turn((getattr(tls, "language", None) if tls is not None else None) or "en")
 
     def _armed_now(self, before) -> bool:
         """Tier 62: whether the tool call just dispatched armed a new

@@ -63,40 +63,25 @@ def _initial_size(webview):
         return DEFAULT_W, DEFAULT_H
 
 
-COMPANION_HEIGHT = 220          # the floating avatar's height; its width follows the photo
-COMPANION_MARGIN = 24           # from the screen's corner, as avatar/window.py places it
-
-
-def _companion_geometry(webview, aspect: float):
-    """(width, height, x, y) of the floating avatar, in logical pixels: the
-    photo's shape, COMPANION_HEIGHT tall, at the bottom right of the main
-    screen's work area (above the taskbar). x/y are None when the work area
-    can't be read (pywebview centres it)."""
-    height = COMPANION_HEIGHT
-    width = max(140, min(440, int(round(height * (aspect or 1.0)))))
-    area = _work_area()
-    if area is None:
-        return width, height, None, None
-    left, top, right, bottom = area
-    return (width, height, max(int(left), int(right - width - COMPANION_MARGIN)),
-            max(int(top), int(bottom - height - COMPANION_MARGIN)))
-
-
-def _open_companion(webview, bridge, aspect: float):
-    """Tier 66: the floating, always-on-top avatar - Wave web's port of the
-    desktop UI's avatar/window.py: frameless, dragged from anywhere on it,
-    and it doesn't take the focus from what you're doing when it opens."""
-    width, height, x, y = _companion_geometry(webview, aspect)
+def _open_companion(webview, bridge):
+    """Tier 68: Dodo full screen - the window Wave starts with (the owner's
+    ask): the avatar over the whole screen, taskbar included, with one
+    Dashboard button in its corner. Tier 66/67 floated a small always-on-top
+    avatar over the dashboard here; now the two take turns - the Dashboard
+    button (or Esc, "open dashboard", Ctrl+Alt+W) hides this window and shows
+    the dashboard, and hiding the dashboard brings it back
+    (bridge._show_dashboard/_hide_dashboard). Not kept on top of other apps
+    (Alt+Tab works as with any full-screen app) and not draggable (a drag
+    would pull it out of full screen)."""
     companion = webview.create_window(
         "Wave", url=os.path.join(STATIC_DIR, "companion.html"), js_api=bridge,
-        width=width, height=height, x=x, y=y, resizable=False, frameless=True, easy_drag=True,
-        on_top=True, focus=False, background_color="#000000",
+        fullscreen=True, frameless=True, easy_drag=False, resizable=False, background_color="#000000",
     )
     bridge.set_companion(companion)
     try:
-        companion.events.closed += lambda: bridge.set_companion(None)
+        companion.events.closed += lambda: bridge._companion_closed(companion)
     except Exception:
-        logger.debug("couldn't hook the avatar window's closed event", exc_info=True)
+        logger.debug("couldn't hook the Dodo window's closed event", exc_info=True)
     return companion
 
 
@@ -106,9 +91,9 @@ def run():
 
     bridge = WaveWebBridge()
     width, height = _initial_size(webview)
-    # Tier 66: as on the desktop, the avatar shows at start once it's built,
-    # and the dashboard starts hidden behind it unless Settings -> Avatar
-    # says to show it too (Ctrl+Alt+W / the avatar's right-click open it).
+    # Tier 68: once an avatar is built, Wave starts with Dodo full screen and
+    # the dashboard hidden - unless Settings -> Avatar says to start on the
+    # dashboard (or not to show her at start).
     plan = bridge.avatar_startup_plan()
     window = webview.create_window(
         "Wave AI — Desktop Assistant",
@@ -122,14 +107,18 @@ def run():
     )
     bridge.set_window(window)
     bridge._window_hidden = plan["dashboard_hidden"]
+    # Tier 68: behind Dodo full screen, the dashboard waits on its own Dodo
+    # page - she's what it shows first when it opens.
+    bridge._start_on_dodo = plan["dashboard_hidden"]
     # Tier 67: "open dashboard" / "dashboard band karo" work whether or not
-    # the avatar window is open (it may be hidden, or no avatar built yet).
+    # the Dodo window is open (no avatar built yet, say).
     bridge.register_dashboard_controller()
-    bridge._open_companion = lambda: _open_companion(webview, bridge, bridge.avatar_startup_plan()["aspect"])
+    bridge._open_companion = lambda: _open_companion(webview, bridge)
     if plan["companion"]:
-        _open_companion(webview, bridge, plan["aspect"])
+        _open_companion(webview, bridge)
 
     def on_closing():
+        bridge._shutting_down = True      # Tier 68: the Dodo window closing now isn't the user's Alt+F4
         # Detach first: background threads (mic worker, stats, services)
         # can still push an event while they wind down, and pywebview logs
         # every evaluate_js on the disposed WebView2 as an ERROR.
@@ -146,13 +135,13 @@ def run():
             bridge._shutdown_services()
         except Exception:
             logger.debug("shutdown cleanup failed", exc_info=True)
-        # Closing the dashboard quits Wave (as on the desktop) - the floating
-        # avatar goes with it, or pywebview would keep running for it alone.
+        # Closing the dashboard quits Wave (as on the desktop) - the Dodo
+        # window goes with it, or pywebview would keep running for it alone.
         if companion is not None:
             try:
                 companion.destroy()
             except Exception:
-                logger.debug("couldn't close the avatar window", exc_info=True)
+                logger.debug("couldn't close the Dodo window", exc_info=True)
 
     try:
         window.events.closing += on_closing

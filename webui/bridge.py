@@ -135,8 +135,10 @@ class WaveWebBridge(ParityMixin):
         self.brain = brain or WaveBrain()
         self._parity_init()
         self._window = None
-        self._companion = None            # Tier 66: the floating avatar window, if open
-        self._open_companion = None       # set by webui/app.py: opens it later (a first avatar build)
+        self._companion = None            # Tier 66/68: the Dodo window (full screen), if open
+        self._open_companion = None       # set by webui/app.py: opens it again after an Alt+F4
+        self._start_on_dodo = False       # Tier 68: the dashboard opens on its Dodo page (set by app.py)
+        self._shutting_down = False       # Tier 68: set by app.py as the dashboard closes (Wave quits)
         self._reply_worker = None
         self._mic_worker = None
         # Tier 25b: one state machine for the whole bridge (not per-worker) -
@@ -249,28 +251,30 @@ class WaveWebBridge(ParityMixin):
             except Exception:
                 logger.debug(f"push({event}) failed - window likely closing", exc_info=True)
 
-    # ---- Tier 66: the floating avatar (the desktop UI's avatar/window.py) ----
+    # ---- Tier 66/68: the Dodo window - full screen at start since Tier 68 ----
 
     def avatar_startup_plan(self) -> dict:
-        """MainWindow._init_avatar() + should_start_hidden(), for webui/app.py:
-        the floating avatar shows at start once an avatar is built and "Show
-        the avatar when Wave starts" is on (Settings -> Avatar); the dashboard
-        then starts hidden unless "Also show the full dashboard window on
-        startup" is on - as the desktop UI has done since Tier 25. `aspect` is
-        the photo's width/height, for the avatar window's shape."""
+        """For webui/app.py. Tier 68 (the owner's ask): once an avatar is
+        built, Wave starts with Dodo full screen and the dashboard hidden
+        behind her, unless Settings -> Avatar turns "Show Dodo full screen
+        when Wave starts" off or "Start on the dashboard instead" on - then
+        it starts on the dashboard alone (its Dodo page has her). The two
+        windows never show together any more."""
         settings = self._load_settings_dict()
+        companion = self._has_avatar() and bool(settings.get("avatar_show_on_startup", True)) \
+            and not bool(settings.get("avatar_show_dashboard_on_startup", False))
+        return {"companion": companion, "dashboard_hidden": companion}
+
+    @staticmethod
+    def _has_avatar() -> bool:
         try:
-            manifest = avatar_rig.load_manifest(AVATAR_RIG_DIR)
+            return bool(avatar_rig.load_manifest(AVATAR_RIG_DIR))
         except Exception:
-            manifest = None
-        companion = bool(manifest) and bool(settings.get("avatar_show_on_startup", True))
-        hidden = companion and not bool(settings.get("avatar_show_dashboard_on_startup", False))
-        width, height = (manifest or {}).get("width") or 1, (manifest or {}).get("height") or 1
-        return {"companion": companion, "dashboard_hidden": hidden, "aspect": float(width) / float(height)}
+            return False
 
     def set_companion(self, window):
-        """Called by webui/app.py with the floating avatar window (None as it
-        closes)."""
+        """Called by webui/app.py with the Dodo window (None as Wave quits;
+        _companion_closed() follows it closing otherwise)."""
         self._companion = window
 
     def register_dashboard_controller(self, on: bool = True):
@@ -282,40 +286,68 @@ class WaveWebBridge(ParityMixin):
         set_active_controller(_WebAvatarController(self) if on else None)
 
     def _show_dashboard(self) -> str:
+        """Tier 68: the dashboard comes up and Dodo full screen goes (hidden,
+        not closed: her page pauses while hidden - measured, no animation
+        frames run - and she's back at once when the dashboard is hidden)."""
         win = self._window
         if win is None:
             return "Dashboard abhi available nahi hai."
         win.show()
         win.restore()
         self._window_hidden = False
-        logger.info("Dashboard shown (avatar left running).")
+        companion = self._companion
+        if companion is not None:
+            companion.hide()
+        logger.info("Dashboard shown; the Dodo window hidden.")
         return "Dashboard khol diya."
 
     def _hide_dashboard(self) -> str:
+        """The dashboard goes and Dodo full screen comes back - opened again
+        if she was closed (Alt+F4) - when an avatar is built and she shows at
+        start; otherwise the dashboard just hides, as before Tier 68."""
         win = self._window
         if win is None:
             return "Dashboard abhi available nahi hai."
+        self._show_companion()
         win.hide()
         self._window_hidden = True
-        logger.info("Dashboard hidden (avatar still running).")
+        logger.info("Dashboard hidden" + ("; Dodo full screen." if self._companion is not None else "."))
         return "Dashboard chhupa diya."
+
+    def _show_companion(self):
+        companion = self._companion
+        if companion is not None:
+            companion.show()
+            return
+        opener = self._open_companion
+        if opener is None or not self._has_avatar() \
+                or not self._load_settings_dict().get("avatar_show_on_startup", True):
+            return
+        try:
+            opener()
+        except Exception:
+            logger.debug("couldn't open the Dodo window", exc_info=True)
+
+    def _companion_closed(self, window):
+        """webui/app.py: the Dodo window closed. While Wave quits, or for a
+        window already replaced, nothing to do; closed by the user (Alt+F4)
+        with the dashboard hidden, the dashboard opens - Wave never keeps
+        running with no window at all."""
+        if self._companion is not window:
+            return
+        self._companion = None
+        if not self._shutting_down and getattr(self, "_window_hidden", False):
+            self._show_dashboard()
 
     @_safe
     def companion_show_dashboard(self):
-        """The avatar's right-click "Show Wave UI"."""
+        """The Dodo window's Dashboard button, Esc and right-click "Open dashboard"."""
         return _ok(result=self._show_dashboard())
 
     @_safe
-    def companion_hide(self):
-        """The avatar's right-click "Hide avatar"."""
-        if self._companion is not None:
-            self._companion.hide()
-        return _ok()
-
-    @_safe
     def quit_wave(self):
-        """The avatar's right-click "Quit Wave": closing the dashboard window
-        shuts Wave down (webui/app.py), the avatar window with it."""
+        """The Dodo window's right-click "Quit Wave": closing the dashboard
+        window shuts Wave down (webui/app.py), the Dodo window with it."""
         win = self._window
         if win is not None:
             win.destroy()
@@ -325,12 +357,12 @@ class WaveWebBridge(ParityMixin):
 
     @_safe
     def companion_hint(self):
-        """Once, the first time the dashboard starts hidden behind the avatar:
-        how to open it."""
+        """Once, the first time the dashboard starts hidden behind Dodo full
+        screen: how to open it."""
         if not getattr(self, "_window_hidden", False) or self._load_settings_dict().get("companion_hint_shown"):
             return _ok(text="")
         self.save_settings({"companion_hint_shown": True})
-        return _ok(text="The Dashboard button, Ctrl+Alt+W or saying “open dashboard” opens the dashboard.")
+        return _ok(text="The Open Dashboard button (or Esc), Ctrl+Alt+W or saying “open dashboard” opens the dashboard.")
 
     # ---- bootstrap / settings ----------------------------------------
 
@@ -357,7 +389,8 @@ class WaveWebBridge(ParityMixin):
                    capabilities=caps, custom_themes=self._custom_themes(),
                    last_theme=settings.get("last_theme", "Black Glass"), first_run=not os.path.exists(SETTINGS_FILE),
                    default_path=FileManager.get_default_path(), local_ip=self._local_ip(),
-                   provider_brief=brief, has_avatar_rig=bool(manifest))
+                   provider_brief=brief, has_avatar_rig=bool(manifest),
+                   start_page="dodo" if self._start_on_dodo else "home")
 
     def _restore_voice_reference(self, settings: dict):
         """MainWindow._init_avatar()'s Tier 25 restore, which the web UI

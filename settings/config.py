@@ -509,6 +509,28 @@ class Config:
     # sentence waits up to this many seconds for it instead of going out in
     # the edge-tts voice. 0 = don't wait (the edge-tts voice until it's up).
     TTS_CLONE_WAIT_WHILE_LOADING_S = _float_env("TTS_CLONE_WAIT_WHILE_LOADING_S", "30", min=0, max=300)
+    # Tier 68: the cloned voice, clear (the owner heard noise and a cracked
+    # voice). XTTS-v2's randomness - 0.75 is its own; at 0.65 Whisper
+    # understood the test sentences better. 0 = the model's own value.
+    TTS_CLONE_TEMPERATURE = _float_env("TTS_CLONE_TEMPERATURE", "0.65", min=0, max=1.5)
+    # The voice sample's rough start and end are left out of what the clone
+    # learns from (voice/clone_clarity.py's clearest_span()).
+    TTS_CLONE_TRIM_REFERENCE = os.getenv(
+        "TTS_CLONE_TRIM_REFERENCE", "true").strip().lower() not in ("false", "0", "no")
+    # Each cloned sentence through voice/clone_clarity.py's polish(): less
+    # boom and honk, one steady level, no clipping, no clicks.
+    TTS_CLONE_CLARITY = os.getenv("TTS_CLONE_CLARITY", "true").strip().lower() not in ("false", "0", "no")
+    # Tier 68: the language Wave answers in (brain/reply_language.py) -
+    # "hinglish" (Roman letters, whatever the request was in; the owner's
+    # ask), "hindi", "english", or "match" (each request's own language).
+    REPLY_LANGUAGE = os.getenv("REPLY_LANGUAGE", "hinglish").strip().lower() or "hinglish"
+    # Tier 68: how speech is written down (voice/language.py) - "hinglish":
+    # in Roman letters always, Hinglish or English, from the first word on.
+    # "auto": Whisper detects the language until something decisive is heard
+    # and the conversation's language is followed (Tier 13) - it took the
+    # owner's Hinglish for Hindi and wrote the rest of the session, garbled,
+    # in Devanagari.
+    STT_LANGUAGE_MODE = os.getenv("STT_LANGUAGE_MODE", "hinglish").strip().lower() or "hinglish"
     # Tier 43: "open X" launches straight from Windows' own list of installed
     # apps (automation/app_index.py) instead of typing into the Start menu.
     APP_INDEX = os.getenv("APP_INDEX", "true").strip().lower() not in ("false", "0", "no")

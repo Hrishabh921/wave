@@ -9,19 +9,18 @@
     <link rel="stylesheet" href="css/main.css">
 </head>
 <body class="companion">
-    <!-- Tier 66: the floating avatar (webui/app.py's _open_companion) - the
-         desktop UI's avatar/window.py for Wave web. The same avatar as the
-         Dodo page (js/avatar.js), the same events from webui/bridge.py. -->
+    <!-- Tier 66/68: Dodo full screen (webui/app.py's _open_companion) - the
+         window Wave starts with. The same avatar as the dashboard's Dodo page
+         (js/avatar.js), the same events from webui/bridge.py. -->
     <div id="mount"></div>
     <div id="menu" class="companion-menu hidden" role="menu">
-        <div class="item" data-act="show" role="menuitem">Show Wave UI</div>
-        <div class="item" data-act="hide" role="menuitem">Hide avatar</div>
+        <div class="item" data-act="show" role="menuitem">Open dashboard</div>
         <div class="sep"></div>
         <div class="item" data-act="quit" role="menuitem">Quit Wave</div>
     </div>
     <div id="hint" class="companion-hint hidden"></div>
-    <!-- Tier 67: one click to the dashboard (the owner's ask), bottom right -->
-    <button id="open-dashboard" class="companion-open" type="button" title="Open Wave's dashboard">Dashboard</button>
+    <!-- Tier 67/68: one click to the dashboard (the owner's ask), bottom right -->
+    <button id="open-dashboard" class="companion-open" type="button" title="Open Wave's dashboard (Esc)">Open Dashboard</button>
     <script src="js/bridge.js"></script>
     <script src="js/avatar.js"></script>
     <script src="js/companion.js"></script>

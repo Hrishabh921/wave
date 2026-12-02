@@ -11,6 +11,9 @@ app one sentence took 568 s. Here XTTS has an interpreter and a GIL to itself.
 
 Started by voice/clone_client.py:
     python -m voice.clone_worker --model NAME --reference PATH [--device auto|cpu|cuda]
+                                 [--temperature T] [--trim-reference]
+(Tier 68: --temperature replaces XTTS-v2's own 0.75; --trim-reference leaves
+the voice sample's rough ends out - voice/clone_xtts.py's XttsVoice.)
 
 Protocol on stdin/stdout - one JSON line per message; a reply with "n" > 0 is
 followed by exactly 4*n bytes of little-endian float32 samples:
@@ -68,6 +71,8 @@ def main(argv=None, stdin=None, stdout=None, load=None) -> int:
     parser.add_argument("--model", required=True)
     parser.add_argument("--reference", required=True)
     parser.add_argument("--device", default="auto")
+    parser.add_argument("--temperature", type=float, default=None)
+    parser.add_argument("--trim-reference", action="store_true")
     args = parser.parse_args(argv)
     child = stdout is None
     out = _claim_stdout() if child else stdout
@@ -86,6 +91,9 @@ def main(argv=None, stdin=None, stdout=None, load=None) -> int:
     try:
         voice = (load or clone_xtts.load_xtts)(args.model, args.device)
         loaded = time.monotonic()
+        if args.temperature is not None and args.temperature > 0:
+            voice.temperature = args.temperature
+        voice.trim_reference = args.trim_reference
         voice.set_reference(args.reference)
     except Exception as e:
         _send(out, {"ready": False, "error": f"{type(e).__name__}: {e}"})

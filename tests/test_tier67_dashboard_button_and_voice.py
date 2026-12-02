@@ -33,19 +33,12 @@ class GeometryTests(unittest.TestCase):
         import webui.app as app
         self.app = app
 
-    def test_the_avatar_sits_in_the_bottom_right_of_the_logical_work_area(self):
+    # Tier 68: the avatar window is full screen now (no geometry of its own);
+    # the dashboard's size still comes from the logical work area.
+    def test_the_dashboard_fits_the_logical_work_area(self):
         with mock.patch.object(self.app, "_work_area", return_value=(0.0, 0.0, 1536.0, 825.6)):
-            self.assertEqual(self.app._companion_geometry(None, 16 / 9), (391, 220, 1121, 581))
             self.assertEqual(self.app._initial_size(None), (1443, 743))
-
-    def test_never_left_of_or_above_the_work_area(self):
-        with mock.patch.object(self.app, "_work_area", return_value=(0.0, 0.0, 300.0, 200.0)):
-            width, height, x, y = self.app._companion_geometry(None, 16 / 9)
-        self.assertEqual((x, y), (0, 0))
-
-    def test_no_work_area_lets_pywebview_place_it(self):
-        with mock.patch.object(self.app, "_work_area", return_value=None):
-            self.assertEqual(self.app._companion_geometry(None, 1.0)[2:], (None, None))
+        self.assertFalse(hasattr(self.app, "_companion_geometry"))
 
     @unittest.skipUnless(sys.platform == "win32", "Windows' work area")
     def test_the_work_area_is_divided_by_the_display_scale(self):
@@ -100,9 +93,10 @@ class ButtonTests(unittest.TestCase):
         with open(os.path.join(REPO, "webui", "static", "css", "main.css"), encoding="utf-8") as f:
             css = f.read()
         self.assertIn('id="open-dashboard"', html)
-        self.assertIn('openBtn.addEventListener("click", () => wave.call("companion_show_dashboard"));', js)
-        self.assertIn('el.addEventListener("mousedown", (e) => e.stopPropagation())', js)  # a click isn't a drag
-        self.assertIn(".companion-open { position: fixed; right: 10px; bottom: 10px;", css)
+        # Tier 68: sized for a full screen; no window drag to keep a click from
+        self.assertIn('document.getElementById("open-dashboard").addEventListener("click", openDashboard);', js)
+        self.assertIn('function openDashboard() { closeMenu(); wave.call("companion_show_dashboard"); }', js)
+        self.assertIn(".companion-open { position: fixed; right: 28px; bottom: 28px;", css)
 
     def test_the_hint_names_the_button_and_the_voice_command(self):
         bridge, _ = make_bridge(self)

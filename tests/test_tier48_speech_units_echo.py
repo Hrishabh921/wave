@@ -19,6 +19,12 @@ from voice import echo_guard as eg  # noqa: E402
 from voice import text_prep as tp  # noqa: E402
 
 
+def setUpModule():
+    # Tier 68: written for answering in each request's own language - Wave's default is
+    # Hinglish now (tests/test_tier68_*.py).
+    S.pin_config(REPLY_LANGUAGE="match")
+
+
 class SpeechFormTests(unittest.TestCase):
     def check(self, text, expected, lang="en", mode="all"):
         self.assertEqual(tp.prepare(text, lang, mode), expected, text)

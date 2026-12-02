@@ -1,19 +1,21 @@
-/* companion.js - Tier 66
+/* companion.js - Tier 66, full screen since Tier 68
  *
- * The floating avatar window (companion.html): the desktop UI's
- * avatar/window.py for Wave web. It shows the same avatar as the Dodo page
- * (js/avatar.js builds it into #mount and follows the bridge's avatar_state /
- * avatar_speech events, which webui/bridge.py's _push() sends here too), and
- * has the desktop one's right-click menu: Show Wave UI, Hide avatar, Quit
- * Wave. Dragging it anywhere moves the window (pywebview's easy_drag).
+ * The Dodo window (companion.html): the window Wave starts with, the avatar
+ * over the whole screen (webui/app.py's _open_companion). It shows the same
+ * avatar as the dashboard's Dodo page (js/avatar.js builds it into #mount and
+ * follows the bridge's avatar_state / avatar_speech events, which
+ * webui/bridge.py's _push() sends here too). The bottom-right button, Esc
+ * and the right-click "Open dashboard" hide this window and show the
+ * dashboard; right-click "Quit Wave" quits.
  */
 (function () {
     const mount = document.getElementById("mount");
     const menu = document.getElementById("menu");
     const hint = document.getElementById("hint");
-    const ACTIONS = { show: "companion_show_dashboard", hide: "companion_hide", quit: "quit_wave" };
+    const ACTIONS = { show: "companion_show_dashboard", quit: "quit_wave" };
 
     function closeMenu() { menu.classList.add("hidden"); }
+    function openDashboard() { closeMenu(); wave.call("companion_show_dashboard"); }
 
     document.addEventListener("contextmenu", (e) => {
         e.preventDefault();
@@ -31,11 +33,15 @@
         wave.call(ACTIONS[item.dataset.act]);
     });
 
-    // Tier 67: the bottom-right button opens the dashboard. A press on it or
-    // on the menu doesn't drag the window (easy_drag listens on window).
-    const openBtn = document.getElementById("open-dashboard");
-    openBtn.addEventListener("click", () => wave.call("companion_show_dashboard"));
-    [openBtn, menu].forEach((el) => el.addEventListener("mousedown", (e) => e.stopPropagation()));
+    // Tier 67/68: the bottom-right button opens the dashboard - so does Esc,
+    // the key that leaves a full-screen window (it first closes the menu).
+    document.getElementById("open-dashboard").addEventListener("click", openDashboard);
+    document.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        if (!menu.classList.contains("hidden")) closeMenu();
+        else openDashboard();
+    });
 
     wave.on("voice_mode", (p) => { if (p) WaveAvatar.setMicOn(p.mode === "AWAKE"); });
     wave.on("avatar_rebuilt", () => WaveAvatar.reload());

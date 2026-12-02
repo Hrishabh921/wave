@@ -35,6 +35,12 @@ from database.db_manager import db                              # noqa: E402
 from settings.config import config                                # noqa: E402
 
 
+def setUpModule():
+    # Tier 68: written for answering in each request's own language - Wave's default is
+    # Hinglish now (tests/test_tier68_*.py).
+    S.pin_config(REPLY_LANGUAGE="match")
+
+
 # =============================================================================
 # Pure-function unit tests - no brain, no server, no filesystem.
 # =============================================================================

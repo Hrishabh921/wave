@@ -36,6 +36,12 @@ from database.db_manager import db  # noqa: E402
 WAKE = ("baby", "babu", "dodo", "suar", "hey wave", "hello wave", "wake up")
 
 
+def setUpModule():
+    # Tier 68: written for Whisper detecting the language - Wave's default is
+    # Hinglish now (tests/test_tier68_*.py).
+    S.pin_config(STT_LANGUAGE_MODE="auto")
+
+
 def _asleep(text):
     return C.decide(text, "SLEEPING", WAKE, tts_active=False)
 

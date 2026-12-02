@@ -27,10 +27,17 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
+import _phase4_support as S                            # noqa: E402
 from test_phase7_confirm_gate import ConfirmGateBase  # noqa: E402  (installs pyautogui/pywhatkit fakes too)
 
 from brain import tiers                                # noqa: E402
 from settings.config import config                      # noqa: E402
+
+
+def setUpModule():
+    # Tier 68: written for answering in each request's own language - Wave's default is
+    # Hinglish now (tests/test_tier68_*.py).
+    S.pin_config(REPLY_LANGUAGE="match")
 
 # One harmless args dict per keyboard tool - just enough to satisfy each
 # skill's required-argument schema; which exact key/text is irrelevant to

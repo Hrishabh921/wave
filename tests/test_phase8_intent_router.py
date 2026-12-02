@@ -32,6 +32,12 @@ import brain.groq_core  # noqa: F401  (import side effect: populates `skills` vi
 from brain.skills_registry import skills
 
 
+def setUpModule():
+    # Tier 68: written for answering in each request's own language - Wave's default is
+    # Hinglish now (tests/test_tier68_*.py).
+    S.pin_config(REPLY_LANGUAGE="match")
+
+
 class RouteUnitTests(unittest.TestCase):
     """Pure brain/intent_router.py tests - no I/O, no brain instance."""
 

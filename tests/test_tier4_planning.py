@@ -34,6 +34,12 @@ from settings.config import config                                # noqa: E402
 from telemetry import store as telemetry_store                  # noqa: E402
 
 
+def setUpModule():
+    # Tier 68: written for answering in each request's own language - Wave's default is
+    # Hinglish now (tests/test_tier68_*.py).
+    S.pin_config(REPLY_LANGUAGE="match")
+
+
 def _isolated_db():
     tmp = tempfile.mkdtemp(prefix="wave_planning_test_")
     db.db_path = os.path.join(tmp, "t.db")

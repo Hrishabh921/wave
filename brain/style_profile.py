@@ -10,7 +10,9 @@ Devanagari.
 
 Two lines for the system prompt:
 
-  * the language of THIS message decides the reply's (romanized Hinglish ->
+  * the reply's language: Tier 68 - the one config.REPLY_LANGUAGE names
+    (brain/reply_language.py; Hinglish unless changed). With it set to
+    "match", the language of THIS message decides (romanized Hinglish ->
     Hinglish in Roman letters, never Devanagari; Devanagari -> Hindi;
     English -> English); a message too short to tell goes by the user's
     usual script;
@@ -27,6 +29,7 @@ import os
 import re
 import threading
 
+from brain import reply_language
 from settings.config import config
 
 logger = logging.getLogger("StyleProfile")
@@ -116,7 +119,10 @@ class StyleProfile:
         words = len((text or "").split())
         lang = _language_of(text or "") if words >= 2 else (self._usual_script(c) or "en")
         lines = []
-        if lang == "hinglish":
+        fixed = reply_language.fixed_line()     # Tier 68: the owner's choice (default Hinglish) comes first
+        if fixed:
+            lines.append(fixed)
+        elif lang == "hinglish":
             lines.append("The user writes Hindi in Roman letters (Hinglish): reply the same way - Hinglish in "
                          "Roman/English letters, never in Devanagari script.")
         elif lang == "hi":

@@ -408,6 +408,21 @@ def make_tmpdir(testcase) -> str:
     return d
 
 
+def pin_config(**values) -> None:
+    """settings.config's `values` for the rest of the calling test module -
+    call it from setUpModule(). Tier 68: the modules written for answering
+    in each request's own language and for Whisper detecting the language
+    pin REPLY_LANGUAGE="match" / STT_LANGUAGE_MODE="auto", now that Wave
+    answers in Hinglish and writes speech in Roman letters by default
+    (tests/test_tier68_*.py covers those)."""
+    from unittest import mock  # noqa: PLC0415
+
+    from settings.config import config  # noqa: PLC0415
+    patcher = mock.patch.multiple(config, **values)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 def install_fake_module(name, **attrs):
     """Insert a stand-in module (for packages that aren't installed in the test
     environment, e.g. pyautogui on a headless box) unless the real one imports.

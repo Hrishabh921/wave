@@ -79,6 +79,7 @@ class PersistentOutput:
         self._feeder_stop = threading.Event()
         self._idle_timer = None
         self.opens = 0
+        self.underflows = 0     # Tier 68: times the device ran dry (an audible crackle)
 
     # ------------------------------------------------------------ stream
     @property
@@ -148,6 +149,8 @@ class PersistentOutput:
     def _callback(self, outdata, frames, time_info, status):
         """PortAudio thread: copy samples out, nothing that can block."""
         self._last_callback = self._clock()
+        if status and getattr(status, "output_underflow", False):
+            self.underflows += 1
         out = outdata[:, 0] if getattr(outdata, "ndim", 1) == 2 else outdata
         filled = 0
         while filled < frames:
@@ -191,6 +194,7 @@ class PersistentOutput:
             item = _Item(pcm)
             self._queue.append(item)
         self._cancel_idle_close()
+        underflows_before = self.underflows
         started_reported = False
         budget = len(pcm) / float(self.rate) + 5.0
         t0 = self._clock()
@@ -224,6 +228,10 @@ class PersistentOutput:
         finally:
             self._last_play = self._clock()
             self._schedule_idle_close()
+            ran_dry = self.underflows - underflows_before
+            if ran_dry > 0:
+                # Tier 68: a crackle in Wave's voice shows up here, in the log
+                logger.info(f"Audio output ran dry {ran_dry} time(s) while this was playing - it may have crackled")
 
     # --------------------------------------------------------- idle close
     def _schedule_idle_close(self):

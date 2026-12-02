@@ -115,10 +115,14 @@ def _read_exact(stream, size: int):
 class CloneVoiceProcess:
     """One running voice-clone process for one voice sample."""
 
-    def __init__(self, model_name: str, reference_path: str, device: str = "auto", command=None, log_path=None):
+    def __init__(self, model_name: str, reference_path: str, device: str = "auto", command=None, log_path=None,
+                 temperature=None, trim_reference: bool = False):
         self.model_name = model_name
         self.reference_path = reference_path
         self.device = device or "auto"
+        # Tier 68: how the voice is shaped (voice/clone_worker.py's options)
+        self.temperature = temperature
+        self.trim_reference = bool(trim_reference)
         self.info = {}
         self.log_path = log_path or default_log_path()
         self._command = command
@@ -139,9 +143,18 @@ class CloneVoiceProcess:
             raise CloneProcessError("voice cloning needs Wave's Python environment, not the packaged app")
         command = self._command or [_python_executable(), "-m", clone_worker.__name__, "--model", self.model_name,
                                     "--device", self.device, "--reference", self.reference_path]
+        if self._command is None:
+            if self.temperature:
+                command += ["--temperature", f"{float(self.temperature):g}"]
+            if self.trim_reference:
+                command.append("--trim-reference")
         # a test's own command runs in the test's environment
         env = worker_environment(self.model_name) if self._command is None else None
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+        # Tier 68: below-normal priority - XTTS keeps every core busy while it
+        # renders the next sentence, and Wave's audio output (the sentence
+        # playing meanwhile) must never wait for the CPU behind it.
+        flags = (getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)) \
+            if sys.platform == "win32" else 0
         log = _open_log(self.log_path)
         if log is not None:
             log.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} starting the voice-clone process "
