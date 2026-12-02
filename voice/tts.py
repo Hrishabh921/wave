@@ -31,7 +31,7 @@ import voice.clone_clarity as clone_clarity
 import voice.hinglish_script as hinglish_script
 import voice.language as language
 import voice.text_prep as text_prep
-from voice.clone_client import CloneProcessError, CloneVoiceProcess
+from voice.clone_client import CloneProcessError, CloneVoiceProcess, worker_python
 
 logger = logging.getLogger("TTS")
 
@@ -1948,21 +1948,32 @@ class VoiceEngine:
             reference_path = getattr(config, "TTS_CLONE_REFERENCE_PATH", "")
             model_name = getattr(config, "TTS_CLONE_MODEL_NAME",
                                   "tts_models/multilingual/multi-dataset/xtts_v2")
+            device = getattr(config, "TTS_CLONE_DEVICE", "auto")
+            # Tier 70: on the GPU through another environment's CUDA PyTorch
+            # when there is one (voice/clone_client.py's worker_python()) -
+            # Wave's own Python, CPU only, if that one doesn't start.
+            gpu_python = worker_python(getattr(config, "TTS_CLONE_PYTHON", "auto"), device,
+                                       getattr(config, "AVATAR_LIVE_PYTHON", ""))
             started = time.monotonic()
-            try:
-                engine = CloneVoiceProcess(model_name, reference_path,
-                                           device=getattr(config, "TTS_CLONE_DEVICE", "auto"),
-                                           **self._clone_voice_settings())
-                info = engine.start() or {}
+            for python in ([gpu_python, None] if gpu_python else [None]):
+                try:
+                    engine = CloneVoiceProcess(model_name, reference_path, device=device, python=python,
+                                               **self._clone_voice_settings())
+                    info = engine.start() or {}
+                except Exception as e:
+                    if python is not None:
+                        logger.warning(f"The voice-clone process didn't start with {python} ({e}) - "
+                                       "starting it with Wave's own Python (CPU) instead.")
+                        continue
+                    logger.warning(f"Voice-clone engine load failed, staying on edge-tts/Piper/Kokoro: {e}")
+                    self._clone_load_failed = True
+                    return None
                 self._clone_engine = engine
                 logger.info(f"Voice clone ready from '{reference_path}' on {info.get('device', '?')} "
                             f"in {time.monotonic() - started:.1f}s (own process; model {info.get('load_s', '?')}s, "
                             f"voice {info.get('latents_s', '?')}s).")
                 return engine
-            except Exception as e:
-                logger.warning(f"Voice-clone engine load failed, staying on edge-tts/Piper/Kokoro: {e}")
-                self._clone_load_failed = True
-                return None
+            return None
 
     def _clone_engine_if_ready(self):
         """NON-blocking: the clone process if it's up for the current sample,

@@ -17,6 +17,7 @@ import os
 import queue
 import subprocess
 import sys
+import sysconfig
 import threading
 import time
 
@@ -89,16 +90,55 @@ class CloneProcessError(RuntimeError):
     pass
 
 
-def _python_executable() -> str:
-    """The interpreter to start the worker with: Wave's own, except that a
-    windowed pythonw.exe is swapped for its console twin so the pipes work
+def _console_twin(exe: str) -> str:
+    """A windowed pythonw.exe swapped for its console twin so the pipes work
     (the child is started without a window either way)."""
-    exe = sys.executable
     if os.path.basename(exe).lower() == "pythonw.exe":
         console = os.path.join(os.path.dirname(exe), "python.exe")
         if os.path.exists(console):
             return console
     return exe
+
+
+def _python_executable() -> str:
+    """The interpreter to start the worker with by default: Wave's own."""
+    return _console_twin(sys.executable)
+
+
+def wave_site_packages() -> str:
+    """Where Wave's own packages (coqui-tts and the rest) are installed - what
+    a worker started with another Python adds after its own (Tier 70)."""
+    return sysconfig.get_paths()["purelib"]
+
+
+def worker_python(setting: str, device: str, gpu_python: str = ""):
+    """Tier 70: the Python to run the voice-clone process with, or None for
+    Wave's own. Wave's own environment has PyTorch for the CPU only, where
+    XTTS-v2 took 2-3 seconds per second of speech on the owner's laptop - a
+    reply's text was on the screen long before its first word was heard.
+    Another environment's CUDA PyTorch (the lifelike avatar's, which Wave's
+    Whisper already borrows CUDA DLLs from) does it in ~0.4 s on the RTX 3050,
+    with coqui-tts and the rest taken from Wave's own packages.
+
+    `setting` is config.TTS_CLONE_PYTHON: "auto" - `gpu_python`
+    (config.AVATAR_LIVE_PYTHON) unless the device is forced to "cpu"; "" or
+    "wave" - Wave's own; otherwise a python.exe path. None when the
+    interpreter isn't there or is Wave's own anyway."""
+    setting = (setting or "").strip().strip('"')
+    if setting.lower() in ("", "wave", "none", "off"):
+        return None
+    if setting.lower() == "auto":
+        if (device or "auto").strip().lower() == "cpu":
+            return None
+        candidate = (gpu_python or "").strip().strip('"')
+    else:
+        candidate = setting
+    if not candidate or not os.path.isfile(candidate):
+        return None
+    candidate = _console_twin(candidate)
+    if os.path.normcase(os.path.abspath(candidate)) == os.path.normcase(os.path.abspath(_python_executable())):
+        return None
+    return candidate
 
 
 def _read_exact(stream, size: int):
@@ -116,13 +156,15 @@ class CloneVoiceProcess:
     """One running voice-clone process for one voice sample."""
 
     def __init__(self, model_name: str, reference_path: str, device: str = "auto", command=None, log_path=None,
-                 temperature=None, trim_reference: bool = False):
+                 temperature=None, trim_reference: bool = False, python=None):
         self.model_name = model_name
         self.reference_path = reference_path
         self.device = device or "auto"
         # Tier 68: how the voice is shaped (voice/clone_worker.py's options)
         self.temperature = temperature
         self.trim_reference = bool(trim_reference)
+        # Tier 70: another Python to run it with (worker_python()), or None
+        self.python = python
         self.info = {}
         self.log_path = log_path or default_log_path()
         self._command = command
@@ -141,13 +183,17 @@ class CloneVoiceProcess:
         voice. Returns its ready message; raises CloneProcessError."""
         if getattr(sys, "frozen", False):
             raise CloneProcessError("voice cloning needs Wave's Python environment, not the packaged app")
-        command = self._command or [_python_executable(), "-m", clone_worker.__name__, "--model", self.model_name,
-                                    "--device", self.device, "--reference", self.reference_path]
+        command = self._command or [self.python or _python_executable(), "-m", clone_worker.__name__,
+                                    "--model", self.model_name, "--device", self.device,
+                                    "--reference", self.reference_path]
         if self._command is None:
             if self.temperature:
                 command += ["--temperature", f"{float(self.temperature):g}"]
             if self.trim_reference:
                 command.append("--trim-reference")
+            if self.python:
+                # Tier 70: its own packages first (CUDA PyTorch), Wave's after
+                command += ["--site-packages", wave_site_packages()]
         # a test's own command runs in the test's environment
         env = worker_environment(self.model_name) if self._command is None else None
         # Tier 68: below-normal priority - XTTS keeps every core busy while it
@@ -158,7 +204,8 @@ class CloneVoiceProcess:
         log = _open_log(self.log_path)
         if log is not None:
             log.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} starting the voice-clone process "
-                      f"({os.path.basename(self.reference_path)}, device {self.device})\n".encode("utf-8"))
+                      f"({os.path.basename(self.reference_path)}, device {self.device}"
+                      f"{', with ' + self.python if self.python else ''})\n".encode("utf-8"))
             log.flush()
         try:
             self._proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,

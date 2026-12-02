@@ -498,6 +498,13 @@ class Config:
     # several seconds later than with edge-tts. The default PyTorch wheel is
     # CPU-only; the CUDA one is a separate ~1.9GB install (docs/VOICE_LOCAL.md).
     TTS_CLONE_DEVICE = os.getenv("TTS_CLONE_DEVICE", "auto").strip().lower() or "auto"
+    # Tier 70: the Python the voice-clone process runs with. "auto" = the
+    # lifelike avatar's environment (AVATAR_LIVE_PYTHON) - its CUDA PyTorch
+    # puts XTTS-v2 on the GPU, ~0.4 s per second of speech on an RTX 3050
+    # against 2-3 s on the CPU, Wave's own packages supplying coqui-tts - with
+    # Wave's own Python (CPU) if it doesn't start. Empty (or "wave") = Wave's
+    # own; or a python.exe path. Unset = "auto".
+    TTS_CLONE_PYTHON = os.getenv("TTS_CLONE_PYTHON", "auto").strip()
     # Tier 42: render "Systems active." / "Standing by." in the cloned voice
     # once and keep them on disk (voice_cache/), so they play at once.
     TTS_CLONE_PREWARM = os.getenv("TTS_CLONE_PREWARM", "true").strip().lower() not in ("false", "0", "no")

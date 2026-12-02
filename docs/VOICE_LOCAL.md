@@ -253,6 +253,15 @@ download; NVIDIA driver with CUDA 13 support):
 wave_env\Scripts\pip install --no-deps --force-reinstall torch==2.14.1+cu130 --index-url https://download.pytorch.org/whl/cu130
 ```
 
+**Tier 70 - no download needed when the lifelike avatar is set up.** Its environment
+(`AVATAR_LIVE_PYTHON`) already has CUDA PyTorch, and `TTS_CLONE_PYTHON=auto` (the
+default) starts the voice-clone process with that Python, Wave's own packages
+(coqui-tts and the rest) added after its own: on the owner's RTX 3050, 0.37-0.42 s per
+second of speech and ~2.1 GB of GPU memory (Whisper's model shares the GPU), against
+2.2-3.3 s on the CPU in the real app. If it doesn't start there, Wave's own Python
+(CPU) takes over. `TTS_CLONE_PYTHON=` (empty) keeps it on Wave's own; a python.exe
+path names another.
+
 ### In the voice picker, and a start that can't hang - Tier 33
 
 **Settings -> Voice.** The cloned voice is the picker's first entry, named after its

@@ -2,6 +2,14 @@
 
 This file tracks Wave's tier-by-tier build, not semantic-version releases - each entry is one roadmap tier, not a numbered version. Full detail for Tiers 10-22 lives in the matching "Shipped in Tier N" section of [`Readme.MD`](Readme.MD) and the matching "Status — shipped" block in [`docs/ROADMAP_BEAT_SARA.md`](docs/ROADMAP_BEAT_SARA.md); this file is a summary, not the source of truth.
 
+## Tier 70 — The cloned voice is rendered on the GPU: it speaks seconds sooner (2026-12-02)
+
+The owner, with a screenshot of a chat: the reply's text comes quickly, but Wave speaks it a while later - why? Wave's log said: on the CPU, XTTS-v2 took 2.2-3.3 seconds per second of speech ("Voice clone: 5.9s of audio in 16.1s"), so a reply's first sentence was heard ~16 s after its text appeared, and the sentences after it fell behind too. Wave's own environment has PyTorch for the CPU only, and the CUDA build is a ~1.9 GB download - but the lifelike avatar's environment (`AVATAR_LIVE_PYTHON`) already has CUDA PyTorch, and Wave's Whisper already borrows its CUDA DLLs.
+
+- **The voice-clone process runs on the GPU through that environment's Python** (`voice/clone_client.worker_python`, `TTS_CLONE_PYTHON`, default `auto`): Wave starts it with the avatar environment's `python.exe`, and the worker adds Wave's own packages - coqui-tts and the rest - after that Python's own (`--site-packages`), so its CUDA PyTorch is the one imported. No download. Started exactly as Wave starts it: ready on `cuda` in 18 s, 6.5 s of speech in 2.7 s (0.42x), 4.7 s in 1.7 s, 3.6 s in 1.4 s; ~2.1 GB of the RTX 3050's 6 GB (Whisper's model shares it). A reply's first sentence now starts ~2-3 s after its text instead of ~16 s, and each next sentence is ready before the one before it ends.
+- **If it doesn't start there, Wave's own Python (CPU) does** - one warning in the log, then the old way; `TTS_CLONE_DEVICE=cpu` or an empty `TTS_CLONE_PYTHON` keeps it on the CPU from the start.
+- 9 new tests in `tests/test_tier70_clone_on_the_gpu.py`; `test_tier25_voice_clone` pins Wave's own Python (not the PC's own GPU environment) and records which Python a start was given.
+
 ## Tier 69 — The cloned voice learns from the clearest 24 s of the whole voice note (2026-12-02)
 
 The owner, after Tier 68: make the voice cleaner still - pleasant, a clean voice.
