@@ -25,6 +25,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta
 
+from brain import persona, reply_language
 from settings.config import config
 
 logger = logging.getLogger("ResponseCache")
@@ -73,7 +74,10 @@ def _enabled() -> bool:
 
 
 def _key(question: str, model: str) -> str:
-    raw = f"{normalize(question)}|{model or ''}|{PERSONA_VERSION}"
+    # Tier 71: who answered and in what language too - an answer kept from
+    # before Wave answered in Hinglish (Tier 68), or as a girl (Tier 71),
+    # isn't replayed.
+    raw = f"{normalize(question)}|{model or ''}|{PERSONA_VERSION}|{persona.signature()}|{reply_language.preference()}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 

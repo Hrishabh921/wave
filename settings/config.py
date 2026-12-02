@@ -532,6 +532,14 @@ class Config:
     # "hinglish" (Roman letters, whatever the request was in; the owner's
     # ask), "hindi", "english", or "match" (each request's own language).
     REPLY_LANGUAGE = os.getenv("REPLY_LANGUAGE", "hinglish").strip().lower() or "hinglish"
+    # Tier 71 (brain/persona.py): who Wave is when she talks - the owner's
+    # ask: lovingly, and always as a girl. ASSISTANT_GENDER: female / male /
+    # neutral; ASSISTANT_TONE: loving / plain. ASSISTANT_FIX_FORMS: a boyish
+    # first-person form the model still writes ("kar raha hoon", "karunga")
+    # is made a girl's before it's shown or spoken.
+    ASSISTANT_GENDER = os.getenv("ASSISTANT_GENDER", "female").strip().lower() or "female"
+    ASSISTANT_TONE = os.getenv("ASSISTANT_TONE", "loving").strip().lower() or "loving"
+    ASSISTANT_FIX_FORMS = os.getenv("ASSISTANT_FIX_FORMS", "true").strip().lower() not in ("false", "0", "no")
     # Tier 68: how speech is written down (voice/language.py) - "hinglish":
     # in Roman letters always, Hinglish or English, from the first word on.
     # "auto": Whisper detects the language until something decisive is heard

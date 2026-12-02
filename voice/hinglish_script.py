@@ -151,6 +151,11 @@ exercise=एक्सरसाइज़ | study=स्टडी | work=वर्
 friend=फ़्रेंड | family=फ़ैमिली | love=लव | care=केयर | sweet=स्वीट | cute=क्यूट | funny=फ़नी
 joke=जोक | story=स्टोरी | series=सीरीज़ | episode=एपिसोड | channel=चैनल | playlist=प्लेलिस्ट
 track=ट्रैक | artist=आर्टिस्ट | album=एल्बम | ph=पीएच | etc=वग़ैरह | percentage=परसेंटेज
+aaungi aungi=आऊँगी | bataungi=बताऊँगी | bhejungi=भेजूँगी | bolti=बोलती | dilaungi=दिलाऊँगी | kholungi=खोलूँगी
+rahungi=रहूँगी | sunungi=सुनूँगी | dekhungi=देखूँगी | sochungi=सोचूँगी | likhungi=लिखूँगी | padhungi=पढ़ूँगी
+samjhaungi=समझाऊँगी | rakhungi=रखूँगी | milungi=मिलूँगी | chahungi=चाहूँगी | jaanti janti=जानती | sunti=सुनती
+samajhti samjhti=समझती | dekhti=देखती | sochti=सोचती | likhti=लिखती | bhejti=भेजती | chuki=चुकी | payi paayi=पाई
+thak=थक | thaka=थका | thaki=थकी | thake=थके | pyari=प्यारी | fikar fikr=फ़िक्र | mehnat=मेहनत | bhookh bhook bhukh=भूख
 """
 
 

@@ -36,7 +36,7 @@ from brain import tool_select
 from brain.model_router import FAST, fast_model_for, language_of, model_router
 from brain.rolling_summary import rolling_summary
 from brain import response_cache
-from brain import exact_answers, reply_language
+from brain import exact_answers, persona, reply_language
 from brain import memory_context, people_graph
 from brain import context_line, grounding
 from brain.semantic_intents import semantic_intents
@@ -113,6 +113,17 @@ class _TurnCancelled(Exception):
     is set (a voice "stop", a barge-in, a newer message superseding this
     one) - caught by think_stream itself, never seen by a caller. Tier 19:
     think() raises and catches the same exception for the same reason."""
+
+
+def _until_error(stream, errors: list):
+    """Tier 71: `stream`'s chunks until it ends or breaks off - an error
+    goes into `errors` instead of out of the loop, so think_stream() can
+    send on the words it was holding back (brain/persona.py) first and then
+    raise it."""
+    try:
+        yield from stream
+    except Exception as e:
+        errors.append(e)
 
 
 # Appended to a reply that was cut off part-way, both in the saved chat
@@ -456,6 +467,9 @@ class WaveBrain:
         # this user prefers (brain/style_profile.py).
         style = style_profile.style_lines(user_text)
         style_section = f"\nSTYLE:\n{style}\n" if style else ""
+        # Tier 71: who Wave is - a girl, loving (brain/persona.py).
+        who = persona.lines()
+        style_section = (f"\nPERSONA:\n{who}\n" if who else "") + style_section
         # Tier 47: the app in front and the battery (brain/context_line.py).
         pc_line = context_line.build()
         pc_line = f"{pc_line}\n" if pc_line else ""
@@ -780,7 +794,7 @@ class WaveBrain:
         chat_completion = self._llm_create(
             messages=messages, model=self.model, temperature=0.6, max_tokens=1600,
         )
-        return chat_completion.choices[0].message.content
+        return persona.fix(chat_completion.choices[0].message.content)   # Tier 71
 
     # ---------------------------------------------------------------
     def _dispatch_tool(self, name: str, arguments_json, source: str = "ai") -> str:
@@ -1361,7 +1375,7 @@ class WaveBrain:
             timeout = max(8.0, governor.remaining_time()) if governor is not None else None
             response = self._chat_completion(messages, tool_choice="none", max_tokens=2400,
                                              reasoning_effort="low", timeout=timeout, only_called_tools=True)
-            text = (response.choices[0].message.content or "").strip()
+            text = persona.fix((response.choices[0].message.content or "").strip())   # Tier 71
             logger.info(f"The model answered with nothing - asked again: {'got an answer' if text else 'still nothing'}.")
             return text
         except Exception as e:
@@ -1779,7 +1793,8 @@ class WaveBrain:
                 messages=messages, model=self.vision_model,
                 temperature=0.4, max_tokens=1200,
             )
-            return response.choices[0].message.content or "I looked at the image but didn't have anything to add."
+            return persona.fix(response.choices[0].message.content) \
+                or "I looked at the image but didn't have anything to add."
         except Exception as e:
             logger.error(f"Vision request failed: {e}")
             return f"I couldn't process that image — something went wrong talking to the vision model: {e}"
@@ -1921,7 +1936,7 @@ class WaveBrain:
                 tool_calls = getattr(reply_msg, "tool_calls", None)
 
                 if not tool_calls:
-                    reply = (reply_msg.content or "").strip()
+                    reply = persona.fix((reply_msg.content or "").strip())   # Tier 71
                     break
 
                 if cancelled():
@@ -1974,7 +1989,7 @@ class WaveBrain:
             followup[0] = {"role": "system", "content": messages[0]["content"] + TOOL_RESULT_GUIDANCE}
             resp = self._chat_completion(followup, tool_choice="none", temperature=0.3,
                                          max_tokens=800, reasoning_effort="low", only_called_tools=True)
-            text = (resp.choices[0].message.content or "").strip()
+            text = persona.fix((resp.choices[0].message.content or "").strip())   # Tier 71
             return text or raw
         except Exception as e:
             logger.warning(f"Follow-up pass failed, using raw tool results instead: {e}")
@@ -2178,7 +2193,7 @@ class WaveBrain:
                 choice_msg = response.choices[0].message
 
                 if not choice_msg.tool_calls:
-                    final_text = choice_msg.content
+                    final_text = persona.fix(choice_msg.content)   # Tier 71
                     break
 
                 if cancelled():
@@ -2261,6 +2276,24 @@ class WaveBrain:
             db.save_message("assistant", reply)
             trace.end_turn(outcome="error", route="exception_fallback", error=str(e)[:300])
             return reply
+
+    @staticmethod
+    def _stream_out(piece: str, content_parts: list, streamed_parts: list) -> list:
+        """What think_stream() sends on for `piece` of a round's own words
+        (already in a girl's forms - brain/persona.py's FeminineStream):
+        nothing for an empty piece, and a blank line first when an earlier
+        round's "thinking out loud" was already sent, to keep them apart
+        (Tier 11)."""
+        if not piece:
+            return []
+        out = []
+        if not content_parts and streamed_parts:
+            streamed_parts.append("\n\n")
+            out.append("\n\n")
+        content_parts.append(piece)
+        streamed_parts.append(piece)
+        out.append(piece)
+        return out
 
     def think_stream(self, user_text: str, attachment: dict = None, cancel_event=None):
         """Tier 2: generator counterpart to think() - yields the reply's
@@ -2485,21 +2518,16 @@ class WaveBrain:
                 content_parts = []
                 tool_calls_acc = {}   # index -> {"id", "name", "arguments"} (arguments accumulate)
                 role = "assistant"
+                girl = persona.FeminineStream()   # Tier 71: her own words, as a girl says them
+                broke = []                        # the stream's own error, raised once what's held is out
 
                 try:
-                    for chunk in chunk_stream:
+                    for chunk in _until_error(chunk_stream, broke):
                         choice = chunk.choices[0]
                         delta = choice.delta
                         if delta.role:
                             role = delta.role
                         if delta.content:
-                            if not content_parts and streamed_parts:
-                                # A later round's text after an earlier
-                                # round's "thinking out loud" - keep them
-                                # apart (Tier 11).
-                                streamed_parts.append("\n\n")
-                                yield "\n\n"
-                            content_parts.append(delta.content)
                             # Streamed as it arrives on every round, not just a
                             # round we already know is final - see docstring.
                             # The rare case where this round turns out to end
@@ -2507,9 +2535,9 @@ class WaveBrain:
                             # "thinking out loud" were already shown/spoken;
                             # they're simply not reused below, and nothing
                             # about the saved/returned reply depends on them.
-                            streamed_anything = True
-                            streamed_parts.append(delta.content)
-                            yield delta.content
+                            for out in self._stream_out(girl.feed(delta.content), content_parts, streamed_parts):
+                                streamed_anything = True
+                                yield out
                         if delta.tool_calls:
                             for tc in delta.tool_calls:
                                 slot = tool_calls_acc.setdefault(tc.index, {"id": None, "name": "", "arguments": ""})
@@ -2520,6 +2548,13 @@ class WaveBrain:
                                         slot["name"] += tc.function.name
                                     if tc.function.arguments:
                                         slot["arguments"] += tc.function.arguments
+                    # Tier 71: the round's last word or two, held back in case "hoon" came next
+                    # - sent on even when the stream broke off after them
+                    for out in self._stream_out(girl.flush(), content_parts, streamed_parts):
+                        streamed_anything = True
+                        yield out
+                    if broke:
+                        raise broke[0]
                 finally:
                     # Releases the HTTP stream right away when the turn is
                     # cut off mid-reply, instead of whenever it's collected.
