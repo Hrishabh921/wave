@@ -2035,8 +2035,9 @@ class VoiceEngine:
     @staticmethod
     def _clone_voice_settings() -> dict:
         """How the clone process shapes the voice (config): XTTS-v2's
-        temperature (None = its own) and whether the sample's rough ends are
-        left out - voice/clone_client.py passes both to the worker."""
+        temperature (None = its own) and whether only the sample's clearest
+        stretches are learned from - voice/clone_client.py passes both to the
+        worker."""
         temperature = float(getattr(config, "TTS_CLONE_TEMPERATURE", 0.0) or 0.0)
         return {"temperature": temperature if temperature > 0 else None,
                 "trim_reference": bool(getattr(config, "TTS_CLONE_TRIM_REFERENCE", True))}

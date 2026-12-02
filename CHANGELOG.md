@@ -2,6 +2,15 @@
 
 This file tracks Wave's tier-by-tier build, not semantic-version releases - each entry is one roadmap tier, not a numbered version. Full detail for Tiers 10-22 lives in the matching "Shipped in Tier N" section of [`Readme.MD`](Readme.MD) and the matching "Status — shipped" block in [`docs/ROADMAP_BEAT_SARA.md`](docs/ROADMAP_BEAT_SARA.md); this file is a summary, not the source of truth.
 
+## Tier 69 — The cloned voice learns from the clearest 24 s of the whole voice note (2026-12-02)
+
+The owner, after Tier 68: make the voice cleaner still - pleasant, a clean voice.
+
+- **Where the rough voice came from.** The sample Wave spoke with was 21 s cut from a 65 s voice note - and measured piece by piece (harmonics-to-noise ratio, 3 s at a time; numbers only, nothing played or transcribed), that cut was the note's roughest stretch: it held three of its four roughest pieces (4.3 / 4.4 / 4.4 dB), while the note's first 12 s ran 10.4-11.0 dB. XTTS-v2 copies the sound of its sample, roughness included.
+- **The clone now learns from a sample's clearest stretches anywhere in it** (`voice/clone_clarity.clearest_parts` and `assemble`, replacing Tier 68's trim-the-ends `clearest_span`): pieces more than 1 dB rougher than the median piece are left out, and of the rest the clearest are kept - up to 24 s (`REFERENCE_SECONDS`), in time order, joined with 20 ms cross-fades. A short, even sample is used whole; the 21 s sample still gives Tier 68's 3-15 s. The sample-based tone correction is measured on the same parts.
+- **The owner's sample is the whole note now** (the old 21 s file is kept in a backup folder outside the repo). Rendered with the real clone (6 made-up sentences each, files only): the voice came out clearer (HNR 9.7 -> 10.5 dB) and just as much like the note's speaker on average (0.668 -> 0.661) with fewer misses (the worst sentence 0.47 -> 0.54), Whisper as confident. The note's first 12 s alone were as clear but matched the speaker less (0.644); its clearest 30 s were rougher and less clear to Whisper. Through the real voice-clone process: "learning from 0.0-12.0, 18.0-24.0, 30.0-33.0, 45.0-48.0 s - 23.9 of 65.3 s, its clearest parts", ready in 16 s.
+- A longer recording is now the better voice sample (`docs/VOICE_LOCAL.md`, `.env.example`). 3 new tests, and the trim tests rewritten for `clearest_parts`, in `tests/test_tier68_dodo_fullscreen_clear_voice_hinglish.py` (47 there now).
+
 ## Tier 68 — Dodo full screen at the start, a clearer cloned voice, and Wave in Hinglish (2026-12-02)
 
 The owner, after Tier 67: as soon as Wave runs, Dodo should fill the whole screen, with just a button in the corner that opens the dashboard - then only the dashboard should show, with Dodo on it, and the small floating window should be gone. The cloned voice has a strange noise and sounds cracked - make it clear. And make Wave talk in Hinglish, and understand the owner's Hinglish.

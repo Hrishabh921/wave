@@ -513,8 +513,9 @@ class Config:
     # voice). XTTS-v2's randomness - 0.75 is its own; at 0.65 Whisper
     # understood the test sentences better. 0 = the model's own value.
     TTS_CLONE_TEMPERATURE = _float_env("TTS_CLONE_TEMPERATURE", "0.65", min=0, max=1.5)
-    # The voice sample's rough start and end are left out of what the clone
-    # learns from (voice/clone_clarity.py's clearest_span()).
+    # The clone learns from the voice sample's clearest stretches only (up to
+    # 24 s, the rough ones left out - voice/clone_clarity.py's
+    # clearest_parts()), so a long recording is fine (Tier 69).
     TTS_CLONE_TRIM_REFERENCE = os.getenv(
         "TTS_CLONE_TRIM_REFERENCE", "true").strip().lower() not in ("false", "0", "no")
     # Each cloned sentence through voice/clone_clarity.py's polish(): less

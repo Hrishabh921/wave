@@ -62,8 +62,8 @@ class XttsVoice:
 
     Tier 68 (voice/clone_worker.py sets them from Wave's config, before
     set_reference()): `temperature` replaces the model's own (0.75) when
-    set, and `trim_reference` leaves the sample's rough ends out of what the
-    voice is learned from (voice/clone_clarity.py's clearest_span())."""
+    set, and `trim_reference` keeps only the sample's clearest stretches for
+    the voice to be learned from (voice/clone_clarity.py's clearest_parts())."""
 
     def __init__(self, model, sample_rate: int = 24000, device: str = "cpu", loader=load_voice_sample):
         missing = [name for name in MODEL_METHODS if not callable(getattr(model, name, None))]
@@ -88,16 +88,7 @@ class XttsVoice:
         cfg = self.model.config
         audio = self._loader(path, COND_SAMPLE_RATE)
         if self.trim_reference:
-            from voice.clone_clarity import clearest_span  # noqa: PLC0415
-            total = audio.shape[-1]
-            row = audio[0]
-            start, end = clearest_span(row.detach().cpu().numpy() if hasattr(row, "detach") else np.asarray(row),
-                                       COND_SAMPLE_RATE)
-            if (start, end) != (0, total):
-                audio = audio[:, start:end]
-                visible.info(f"Voice sample: learning from {start / COND_SAMPLE_RATE:.1f}-"
-                             f"{end / COND_SAMPLE_RATE:.1f} s of {total / COND_SAMPLE_RATE:.1f} s "
-                             f"(its rough ends left out)")
+            audio = self._clearest(audio)
         audio = audio[:, : COND_SAMPLE_RATE * int(getattr(cfg, "max_ref_len", 30))]
         if getattr(cfg, "sound_norm_refs", False):
             peak = float(audio.abs().max())
@@ -108,6 +99,27 @@ class XttsVoice:
                                               chunk_length=int(getattr(cfg, "gpt_cond_chunk_len", 4)))
         self._key, self._latents = key, (gpt, speaker)
         return True
+
+    @staticmethod
+    def _clearest(audio):
+        """The sample's clearest stretches only (voice/clone_clarity.py's
+        clearest_parts()), joined - a [1, samples] tensor (or array) like the
+        loader's."""
+        from voice.clone_clarity import assemble, clearest_parts  # noqa: PLC0415
+        row = audio[0]
+        tensor = hasattr(row, "detach")
+        samples = row.detach().cpu().numpy() if tensor else np.asarray(row)
+        runs = clearest_parts(samples, COND_SAMPLE_RATE)
+        if runs == [(0, len(samples))]:
+            return audio
+        joined = assemble(samples, runs, COND_SAMPLE_RATE)
+        spans = ", ".join(f"{a / COND_SAMPLE_RATE:.1f}-{b / COND_SAMPLE_RATE:.1f}" for a, b in runs)
+        visible.info(f"Voice sample: learning from {spans} s - {len(joined) / COND_SAMPLE_RATE:.1f} of "
+                     f"{len(samples) / COND_SAMPLE_RATE:.1f} s, its clearest parts")
+        if tensor:
+            import torch  # noqa: PLC0415
+            return torch.from_numpy(np.ascontiguousarray(joined))[None, :]
+        return joined[None, :]
 
     def synthesize(self, text: str, lang: str):
         """`text` ("en" or "hi", already prepared by voice/text_prep.py) in

@@ -170,7 +170,9 @@ pip install coqui-tts
 ```
 
 Then set up a reference clip via Settings → Avatar page's "Build avatar" button (a
-clean ~20-30s solo recording, no background noise/music) - that's it. There's no
+clean solo recording, no background noise/music; since Tier 69 a longer one - a minute
+or more - is better still: the clone learns from its clearest 24 s, measured piece by
+piece, and leaves the rough parts out) - that's it. There's no
 separate enable flag the way Piper/Kokoro each need one: pointing
 `TTS_CLONE_REFERENCE_PATH` at a real file already *is* the deliberate opt-in
 (`TTS_CLONE_ENABLED` exists only as an emergency off-switch, defaulting to `true`).

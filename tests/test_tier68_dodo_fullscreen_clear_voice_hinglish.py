@@ -193,18 +193,47 @@ class MeasuringTests(unittest.TestCase):
 
     def test_the_rough_ends_of_a_sample_are_left_out(self):
         x = np.concatenate([voice_like(3, noise=0.8, seed=1), voice_like(15), voice_like(3, noise=0.8, seed=2)])
-        self.assertEqual(self.cc.clearest_span(x, RATE), (3 * RATE, 18 * RATE))
+        self.assertEqual(self.cc.clearest_parts(x, RATE), [(3 * RATE, 18 * RATE)])
 
     def test_an_even_or_short_sample_is_kept_whole(self):
         even = voice_like(21)
-        self.assertEqual(self.cc.clearest_span(even, RATE), (0, len(even)))
+        self.assertEqual(self.cc.clearest_parts(even, RATE), [(0, len(even))])
         short = np.concatenate([voice_like(3, noise=0.8), voice_like(5)])
-        self.assertEqual(self.cc.clearest_span(short, RATE), (0, len(short)))
+        self.assertEqual(self.cc.clearest_parts(short, RATE), [(0, len(short))])
 
     def test_at_least_keep_s_seconds_stay(self):
-        x = np.concatenate([voice_like(6, noise=0.8, seed=3), voice_like(6), voice_like(6, noise=0.8, seed=4)])
-        start, end = self.cc.clearest_span(x, RATE, keep_s=9.0)
-        self.assertGreaterEqual(end - start, 9 * RATE)
+        x = np.concatenate([voice_like(6), voice_like(6, noise=0.8, seed=3)])      # 6 s clear: too little
+        self.assertEqual(self.cc.clearest_parts(x, RATE, keep_s=9.0), [(0, 9 * RATE)])
+
+
+class ClearestPartsOfALongSampleTests(unittest.TestCase):
+    """Tier 69: a long sample - the owner's whole voice note - gives the
+    clone its clearest stretches from anywhere in it, not just its middle."""
+
+    def setUp(self):
+        from voice import clone_clarity
+        self.cc = clone_clarity
+
+    def test_the_clearest_stretches_up_to_want_s_in_time_order(self):
+        rough = lambda seed: voice_like(6, noise=0.8, seed=seed)               # noqa: E731
+        x = np.concatenate([voice_like(6), rough(1), voice_like(6), rough(2), voice_like(6)])
+        runs = self.cc.clearest_parts(x, RATE, want_s=12.0)
+        self.assertEqual(sum(b - a for a, b in runs), 12 * RATE)
+        self.assertEqual(runs, sorted(runs))
+        clear = [(0, 6 * RATE), (12 * RATE, 18 * RATE), (24 * RATE, 30 * RATE)]
+        for a, b in runs:
+            self.assertTrue(any(lo <= a and b <= hi for lo, hi in clear), (a / RATE, b / RATE))
+
+    def test_never_more_than_want_s(self):
+        runs = self.cc.clearest_parts(voice_like(60), RATE, want_s=24.0)
+        self.assertEqual(sum(b - a for a, b in runs), 24 * RATE)
+
+    def test_the_stretches_join_without_a_click(self):
+        x = np.concatenate([np.full(RATE, 0.5, dtype=np.float32), np.full(RATE, -0.5, dtype=np.float32)])
+        joined = self.cc.assemble(x, [(0, RATE // 2), (RATE + RATE // 2, 2 * RATE)], RATE, fade_s=0.02)
+        self.assertEqual(len(joined), RATE - int(0.02 * RATE))
+        self.assertLess(float(np.max(np.abs(np.diff(joined)))), 0.06)              # a ramp, not a jump
+        np.testing.assert_array_equal(self.cc.assemble(x, [(0, len(x))], RATE), x)
 
     def test_a_band_of_harmonics_is_voice_and_a_band_of_hiss_is_not(self):
         x = voice_like(3.0, noise=0.05)                 # harmonics stop at 2.2 kHz

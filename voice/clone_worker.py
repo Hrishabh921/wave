@@ -13,7 +13,8 @@ Started by voice/clone_client.py:
     python -m voice.clone_worker --model NAME --reference PATH [--device auto|cpu|cuda]
                                  [--temperature T] [--trim-reference]
 (Tier 68: --temperature replaces XTTS-v2's own 0.75; --trim-reference leaves
-the voice sample's rough ends out - voice/clone_xtts.py's XttsVoice.)
+all but the voice sample's clearest stretches out - voice/clone_xtts.py's
+XttsVoice.)
 
 Protocol on stdin/stdout - one JSON line per message; a reply with "n" > 0 is
 followed by exactly 4*n bytes of little-endian float32 samples:

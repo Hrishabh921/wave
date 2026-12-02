@@ -13,8 +13,9 @@ middle). The owner heard it as noise and a cracked ("fati fati") voice.
 
 Two fixes live here:
 
-  * clearest_span() - which part of the sample the clone learns from (used
-    by voice/clone_xtts.py): its rough ends are left out;
+  * clearest_parts() - which parts of the sample the clone learns from
+    (used by voice/clone_xtts.py): its clearest stretches, the rough ones
+    left out;
   * polish() - each sentence once the clone has said it (voice/tts.py):
       - a high-pass at HIGH_PASS_HZ: nothing a laptop speaker can play, only
         what makes it rattle;
@@ -39,7 +40,7 @@ import hashlib
 import json
 import logging
 import os
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -61,6 +62,7 @@ FIR_TAPS = 1023
 MIN_SECONDS = 0.1           # anything shorter passes through untouched
 MIN_VOICED_FRAMES = 10
 CALIBRATION_SECONDS = 12.0  # of the clone's own voice, before Calibration learns from it
+REFERENCE_SECONDS = 24.0    # the most of a voice sample the clone learns from (clearest_parts())
 
 # The long-term average spectrum of normal speech (after Byrne et al. 1994,
 # male and female voices together): third-octave band centre (Hz) -> level
@@ -127,21 +129,26 @@ def voicing_hnr(x, rate: int) -> float:
     return float(np.median(10 * np.log10(peak / (1 - peak))))
 
 
-def clearest_span(x, rate: int, piece_s: float = 3.0, keep_s: float = 9.0, margin_db: float = 1.0):
-    """(start, end) sample indices of a voice sample without its rough ends.
-    The sample is cut into piece_s pieces; while the rougher end piece is
-    more than margin_db below the median piece's voicing_hnr() (or holds no
-    voice at all), it is dropped - as long as keep_s seconds stay. Only the
-    ends go: a phone note is roughest where it's picked up and put down,
-    laughed or breathed into. Measured on the owner's sample (21 s, pieces
-    4.5 / 8.8 / 10.0 / 9.2 / 9.4 / 6.2 / 4.4 dB): 3-15 s are kept, and the
-    clone said the test sentences with a clearer voice (HNR 8.8 -> 9.8 dB)
-    that matched the whole sample better (speaker similarity 0.66 -> 0.69).
-    A sample too short to spare anything comes back whole."""
+def clearest_parts(x, rate: int, want_s: Optional[float] = None, piece_s: float = 3.0, keep_s: float = 9.0,
+                   margin_db: float = 1.0) -> List[Tuple[int, int]]:
+    """[(start, end), ...] - the clearest stretches of a voice sample, in
+    time order, as sample indices. The sample is cut into piece_s pieces;
+    those more than margin_db rougher (lower voicing_hnr()) than the median
+    piece, or holding no voice, are left out, and of the rest the clearest
+    are kept, up to want_s seconds (REFERENCE_SECONDS) - at least keep_s
+    seconds stay. A phone note is roughest where it's laughed, breathed or
+    shouted into, picked up or put down. A sample that is even throughout
+    and no longer than want_s comes back whole: [(0, len)].
+
+    Tier 68, the owner's 21 s sample (pieces 4.5 / 8.8 / 10.0 / 9.2 / 9.4 /
+    6.2 / 4.4 dB): 3-15 s are kept, and the clone said the test sentences
+    with a clearer voice (HNR 8.8 -> 9.8 dB) that matched the sample better
+    (speaker similarity 0.66 -> 0.69)."""
+    want_s = REFERENCE_SECONDS if want_s is None else want_s
     x = np.asarray(x, dtype=np.float64)
     n, piece = len(x), int(piece_s * rate)
     if piece <= 0 or n < 2 * piece or n <= keep_s * rate:
-        return 0, n
+        return [(0, n)]
     pieces = [[a, min(n, a + piece)] for a in range(0, n, piece)]
     if len(pieces) > 1 and pieces[-1][1] - pieces[-1][0] < piece // 2:
         pieces[-2][1] = n                       # a short tail joins the piece before it
@@ -149,23 +156,48 @@ def clearest_span(x, rate: int, piece_s: float = 3.0, keep_s: float = 9.0, margi
     hnr = [voicing_hnr(x[a:b], rate) for a, b in pieces]
     known = [h for h in hnr if h == h]
     if len(known) < 2:
-        return 0, n
+        return [(0, n)]
     floor = float(np.median(known)) - margin_db
-
-    def score(i):
-        return hnr[i] if hnr[i] == hnr[i] else float("-inf")
-
-    lo, hi = 0, len(pieces)                     # pieces[lo:hi] are kept
-    while hi - lo > 1:
-        drop_left = score(lo) < floor and pieces[hi - 1][1] - pieces[lo + 1][0] >= keep_s * rate
-        drop_right = score(hi - 1) < floor and pieces[hi - 2][1] - pieces[lo][0] >= keep_s * rate
-        if drop_left and (not drop_right or score(lo) <= score(hi - 1)):
-            lo += 1
-        elif drop_right:
-            hi -= 1
-        else:
+    score = [h if h == h else float("-inf") for h in hnr]
+    ranked = sorted(range(len(pieces)), key=lambda i: -score[i])     # clearest first; ties: earlier first
+    chosen, total = [], 0
+    for i in ranked:
+        if score[i] < floor or total >= want_s * rate:
             break
-    return pieces[lo][0], pieces[hi - 1][1]
+        chosen.append(i)
+        total += pieces[i][1] - pieces[i][0]
+    for i in ranked[len(chosen):]:              # too little left: the next clearest, rough or not
+        if total >= keep_s * rate:
+            break
+        chosen.append(i)
+        total += pieces[i][1] - pieces[i][0]
+    runs: List[List[int]] = []
+    for i in sorted(chosen):
+        a, b = pieces[i]
+        if runs and runs[-1][1] == a:
+            runs[-1][1] = b
+        else:
+            runs.append([a, b])
+    return [(a, b) for a, b in runs]
+
+
+def assemble(x, runs, rate: int, fade_s: float = 0.02) -> np.ndarray:
+    """The stretches `runs` (clearest_parts()) of `x` joined into one clip,
+    with fade_s cross-fades where they meet (no click at a join)."""
+    x = np.asarray(x, dtype=np.float32)
+    if not runs:
+        return x[:0]
+    out = x[runs[0][0]:runs[0][1]].copy()
+    fade = int(fade_s * rate)
+    for a, b in runs[1:]:
+        part = x[a:b]
+        k = min(fade, len(out), len(part))
+        if k > 1:
+            ramp = np.linspace(0.0, 1.0, k, dtype=np.float32)
+            out[-k:] = out[-k:] * (1.0 - ramp) + part[:k] * ramp
+            part = part[k:]
+        out = np.concatenate([out, part])
+    return out
 
 
 def band_levels(x, rate: int) -> dict:
@@ -257,15 +289,14 @@ class Profile:
 
     @classmethod
     def from_sample(cls, path: str, trim: bool = True) -> "Profile":
-        """Measured on the part of the sample the clone learns from
-        (clearest_span() when `trim`, as voice/clone_xtts.py does)."""
+        """Measured on the parts of the sample the clone learns from
+        (clearest_parts() when `trim`, as voice/clone_xtts.py does)."""
         try:
             import soundfile  # noqa: PLC0415
             data, rate = soundfile.read(path, dtype="float32", always_2d=True)
             mono, rate = data.mean(axis=1).astype(np.float64), int(rate)
             if trim:
-                start, end = clearest_span(mono, rate)
-                mono = mono[start:end]
+                mono = assemble(mono, clearest_parts(mono, rate), rate).astype(np.float64)
             levels = band_levels(mono, rate)
             gains = correction(levels, band_periodicity(mono, rate, [c for c in levels if c >= LOW_CUT_ONLY_HZ]))
         except Exception as e:
